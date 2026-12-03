@@ -12,16 +12,23 @@ import (
 	gps "github.com/kryuchenko/google-play-scraper"
 )
 
-type loginRequest struct {
+type LoginParameters struct {
 	SvParam string `json:"serviceParam"`
 	CB      string `json:"callback"`
 	Sign    string `json:"_sign"`
 	Qs      string `json:"qs"`
 }
 
+type LoginResponse struct {
+	LoginUrl string `json:"loginUrl"`
+	QRUrl    string `json:"qr"`
+	LP       string `json:"lp"`
+	Timeout  int    `json:"timeout"`
+}
+
 var (
 	regionMap   map[string]string
-	loginParams loginRequest
+	loginParams LoginParameters
 )
 
 func GetVer() string {
@@ -35,9 +42,19 @@ func GetVer() string {
 	return a.Version
 }
 
-func GetLoginUrl() string {
+func GetLoginUrl() (LoginResponse, error) {
 	request := fmt.Sprintf("https://account.xiaomi.com/longPolling/loginUrl?sid=18n_bbs_global&_json=false&serviceParam=%v&qs=%v&callback=%v&_sign=%v", loginParams.SvParam, loginParams.Qs, loginParams.CB, loginParams.Sign)
-	return request
+	resp, err := http.Get(request)
+	if err != nil {
+		return LoginResponse{LoginUrl: "nope"}, err
+	}
+
+	lDetails, err := ParseXiaomiJson[LoginResponse](resp)
+	if err != nil {
+		return LoginResponse{LoginUrl: "nope"}, err
+	}
+
+	return lDetails, err
 }
 
 func parseLoginParameters() {
@@ -47,7 +64,7 @@ func parseLoginParameters() {
 		return
 	}
 
-	loginParams, err = ParseXiaomiJson[loginRequest](resp)
+	loginParams, err = ParseXiaomiJson[LoginParameters](resp)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -82,8 +99,8 @@ func createRegionMap() {
 	}
 }
 
-func Login() (string, bool) {
-	return "1", true
+func LongPollLogin(lpUrl string) (string, bool) {
+	return "placeholder", false
 }
 
 func TestGETResp(url string) {
