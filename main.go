@@ -192,7 +192,7 @@ func loginWindow(r accData) (string, bool, string) {
 
 	fyne.DoAndWait(func() { w.Show() })
 
-	return "", false, ""
+	return "", true, ""
 	// return r.UID, r.OK, r.Reason
 }
 
