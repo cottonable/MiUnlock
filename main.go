@@ -19,6 +19,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/widget"
+	"github.com/dariubs/percent"
 	"github.com/thiagokokada/dark-mode-go"
 )
 
@@ -112,13 +113,13 @@ func main() {
 				h := loginWindow(r)
 
 				if !h.OK {
+					errorWindow(h.Error)
 					fyne.Do(func() {
 						loginStatus.Text = "Login failed, try again"
 						loginStatus.Refresh()
 						loginButton.SetText("Log into your Xiaomi account")
 						loginButton.Enable()
 					})
-					errorWindow(h.Error)
 				}
 			}()
 		},
@@ -146,15 +147,14 @@ func loginWindow(r accData) closeResult {
 	var w fyne.Window
 	fyne.DoAndWait(func() { w = a.NewWindow("Log in") })
 
-	timeoutMsg := fmt.Sprintf("300 seconds until timeout") // TODO: replace this with a for loop
 	loginLink, err := url.Parse(r.Url)
 	if err != nil {
 		return closeResult{false, "Couldn't parse URL"}
 	}
 
-	tmTxt := canvas.NewText(timeoutMsg, textColor)
-	tmTxt.Alignment = fyne.TextAlignCenter
 	pBar := widget.NewProgressBar()
+	pBar.Max = 100
+	pBar.Min = 0
 	topTxt := canvas.NewText("Use below options to log into your Xiaomi account", textColor)
 	topTxt.Alignment = fyne.TextAlignCenter
 	loginUrl := widget.NewHyperlink("Open in browser", loginLink)
@@ -166,7 +166,6 @@ func loginWindow(r accData) closeResult {
 	qrcodeCont := container.New(layout.NewCustomPaddedLayout(15, 0, 0, 0), container.NewGridWrap(fyne.NewSize(256, 256), qrcode))
 
 	content := container.New(padded, container.NewVBox(
-		tmTxt,
 		pBar,
 		topTxt,
 		loginUrl,
@@ -176,16 +175,30 @@ func loginWindow(r accData) closeResult {
 	fyne.DoAndWait(func() { w.SetContent(content) })
 
 	go func() {
-		err = handleLogin2(r)
+		flowCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		err = handleLogin2(flowCtx, r)
 		if err != nil {
 			c <- closeResult{OK: false, Error: err.Error()}
 		}
 		c <- closeResult{OK: true}
 	}()
 
+	go func() {
+		for t := r.Timeout; t > 0; t-- {
+			p := percent.PercentOf(t, r.Timeout)
+			fyne.Do(func() { pBar.SetValue(p) })
+			meow := fmt.Sprintf("You have %v seconds left until timeout", t)
+			pBar.TextFormatter = func() string { return meow }
+			time.Sleep(1 * time.Second)
+		}
+	}()
+
 	w.SetOnClosed(func() {
 		c <- closeResult{OK: false, Error: "Log in operation cancelled by user"}
 	})
+
+	w.SetFixedSize(true)
 
 	fyne.DoAndWait(func() { w.Show() })
 
@@ -209,6 +222,7 @@ func errorWindow(errorMsg string) {
 		container.NewHBox(layout.NewSpacer(), spacer, layout.NewSpacer())))
 
 	fyne.DoAndWait(func() { w.SetContent(content) })
+	w.SetFixedSize(true)
 	fyne.DoAndWait(func() { w.Show() })
 }
 
@@ -225,10 +239,8 @@ func handleLogin1() accData {
 	return accData{Url: lDetails.LoginUrl, QR: qr, LP: lDetails.LP, Timeout: lDetails.Timeout, OK: true}
 }
 
-func handleLogin2(r accData) error {
-	flowCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	err := hl.LongPollLogin(flowCtx, httpClient, r.LP, time.Duration(r.Timeout))
+func handleLogin2(ctx context.Context, r accData) error {
+	err := hl.LongPollLogin(ctx, httpClient, r.LP, time.Duration(r.Timeout))
 	if err != nil {
 		fmt.Println(err)
 		return err
