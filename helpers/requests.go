@@ -77,7 +77,7 @@ func GetLoginUrl(ctx context.Context, client *http.Client) (LoginResponse, []byt
 		return LoginResponse{LoginUrl: "nope"}, nil, err
 	}
 
-	qr, err := qrcode.Encode(lDetails.QRUrl, qrcode.Medium, 128)
+	qr, err := qrcode.Encode(lDetails.QRUrl, qrcode.Medium, 256)
 
 	return lDetails, qr, err
 }

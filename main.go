@@ -17,18 +17,25 @@ import (
 	"fyne.io/fyne/v2/app"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/widget"
 	"github.com/thiagokokada/dark-mode-go"
 )
 
 var (
 	version    = "dev"
+	loggedIn   = false
 	a          fyne.App
-	textColor  color.Color
 	httpClient *http.Client
+	textColor  = color.White
 	ctx        context.Context
+	padded     = layout.CustomPaddedLayout{TopPadding: 10, BottomPadding: 10, LeftPadding: 10, RightPadding: 10}
 )
 
+type closeResult struct {
+	OK    bool
+	Error string
+}
 type accData struct {
 	UID     string
 	OK      bool
@@ -62,10 +69,9 @@ func main() {
 	a = app.New()
 	w := a.NewWindow("MiUnlock")
 
-	loginStatus := canvas.NewText("Logged out", color.White)
+	loginStatus := canvas.NewText("Logged out", textColor)
 	loginStatus.Alignment = fyne.TextAlignCenter
 
-	var logoutButton *widget.Button
 	var loginButton *widget.Button
 	loginButton = widget.NewButton(
 		"Log into your Xiaomi account",
@@ -103,60 +109,47 @@ func main() {
 
 			go func() {
 				r := <-lc
-				uid, ok, reason := loginWindow(r)
+				h := loginWindow(r)
 
-				if ok != true {
-					errorWindow(reason)
+				if !h.OK {
+					fyne.Do(func() {
+						loginStatus.Text = "Login failed, try again"
+						loginStatus.Refresh()
+						loginButton.SetText("Log into your Xiaomi account")
+						loginButton.Enable()
+					})
+					errorWindow(h.Error)
 				}
-
-				fyne.Do(func() {
-					if ok {
-						loginStatus.Text = "Logged in as:" + uid
-						loginStatus.Refresh()
-						loginButton.Hide()
-						logoutButton.Show()
-					} else {
-						loginStatus.Text = "Logged out"
-						loginStatus.Refresh()
-						loginButton.Show()
-					}
-				})
 			}()
 		},
 	)
-	loginButtonCont := container.NewGridWrap(fyne.NewSize(220, 50), loginButton)
+	loginButtonCont := container.NewGridWrap(fyne.NewSize(250, 35), loginButton)
 
-	logoutButton = widget.NewButton(
-		"Log out",
-		func() {},
-	)
-	logoutButtonCont := container.NewGridWrap(fyne.NewSize(220, 50), logoutButton)
-	logoutButton.Hide()
-
-	verText := canvas.NewText(version, color.White)
+	verText := canvas.NewText(version, textColor)
 	verText.Alignment = fyne.TextAlignCenter
 
-	content := container.NewVBox(
+	content := container.New(padded, container.NewVBox(
 		loginStatus,
 		loginButtonCont,
-		logoutButtonCont,
-		verText)
+		verText))
 
 	w.SetContent(content)
 
+	w.SetFixedSize(true)
 	// TODO: check if already logged in, if yes then change loginStatus and loginButton to logoutButton
 
 	w.ShowAndRun()
 }
 
-func loginWindow(r accData) (string, bool, string) {
+func loginWindow(r accData) closeResult {
+	c := make(chan closeResult, 1)
 	var w fyne.Window
 	fyne.DoAndWait(func() { w = a.NewWindow("Log in") })
 
-	timeoutMsg := fmt.Sprintf("300 seconds until timeout") // TODO: replace this with the for loop
+	timeoutMsg := fmt.Sprintf("300 seconds until timeout") // TODO: replace this with a for loop
 	loginLink, err := url.Parse(r.Url)
 	if err != nil {
-		return "", false, err.Error()
+		return closeResult{false, "Couldn't parse URL"}
 	}
 
 	tmTxt := canvas.NewText(timeoutMsg, textColor)
@@ -169,31 +162,34 @@ func loginWindow(r accData) (string, bool, string) {
 	orTxt := canvas.NewText("or", textColor)
 	orTxt.Alignment = fyne.TextAlignCenter
 	qrcode := canvas.NewImageFromReader(bytes.NewReader(r.QR), "qrcode.png")
-	qrcode.CornerRadius = 0.4
+	qrcode.CornerRadius = 10
+	qrcodeCont := container.New(layout.NewCustomPaddedLayout(15, 0, 0, 0), container.NewGridWrap(fyne.NewSize(256, 256), qrcode))
 
-	content := container.NewVBox(
+	content := container.New(padded, container.NewVBox(
 		tmTxt,
 		pBar,
 		topTxt,
 		loginUrl,
 		orTxt,
-		qrcode)
+		container.NewHBox(layout.NewSpacer(), qrcodeCont, layout.NewSpacer())))
 
 	fyne.DoAndWait(func() { w.SetContent(content) })
 
-	c := make(chan bool, 1)
 	go func() {
-		ok := handleLogin2(r)
-		if !ok {
-			return
+		err = handleLogin2(r)
+		if err != nil {
+			c <- closeResult{OK: false, Error: err.Error()}
 		}
-		c <- ok
+		c <- closeResult{OK: true}
 	}()
+
+	w.SetOnClosed(func() {
+		c <- closeResult{OK: false, Error: "Log in operation cancelled by user"}
+	})
 
 	fyne.DoAndWait(func() { w.Show() })
 
-	return "", true, ""
-	// return r.UID, r.OK, r.Reason
+	return <-c
 }
 
 func errorWindow(errorMsg string) {
@@ -206,10 +202,11 @@ func errorWindow(errorMsg string) {
 	// txt2.Alignment = fyne.TextAlignCenter
 	closeBtn := widget.NewButton("Close", func() { w.Close() })
 	closeBtnCont := container.NewGridWrap(fyne.NewSize(70, 35), closeBtn)
+	spacer := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0), closeBtnCont)
 
-	content := container.NewVBox(
+	content := container.New(padded, container.NewVBox(
 		txt,
-		closeBtnCont)
+		container.NewHBox(layout.NewSpacer(), spacer, layout.NewSpacer())))
 
 	fyne.DoAndWait(func() { w.SetContent(content) })
 	fyne.DoAndWait(func() { w.Show() })
@@ -228,14 +225,13 @@ func handleLogin1() accData {
 	return accData{Url: lDetails.LoginUrl, QR: qr, LP: lDetails.LP, Timeout: lDetails.Timeout, OK: true}
 }
 
-func handleLogin2(r accData) bool {
+func handleLogin2(r accData) error {
 	flowCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	err := hl.LongPollLogin(flowCtx, httpClient, r.LP, time.Duration(r.Timeout))
 	if err != nil {
 		fmt.Println(err)
-		errorWindow(err.Error())
-		return false
+		return err
 	}
-	return true
+	return nil
 }
