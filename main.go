@@ -2,6 +2,7 @@ package main
 
 import (
 	hl "MiUnlock/helpers"
+	"bytes"
 	"context"
 	"net/http"
 	"net/url"
@@ -33,13 +34,14 @@ type accData struct {
 	OK      bool
 	Error   error
 	Url     string
-	QRUrl   string
+	QR      []byte
 	LP      string
 	Timeout int
 }
 
 func main() {
 	// follow system theme
+	textColor = color.White
 	var theme string
 	isDark, err := dark.IsDarkMode()
 	if err != nil {
@@ -48,10 +50,8 @@ func main() {
 	switch isDark {
 	case true:
 		theme = "dark"
-		textColor = color.White
 	case false:
 		theme = "light"
-		textColor = color.Black
 	}
 	if err = os.Setenv("FYNE_THEME", theme); err != nil {
 		fmt.Println(err)
@@ -87,20 +87,27 @@ func main() {
 				lc <- r
 			}()
 
-			r := <-lc
-
-			if !r.OK {
-				fyne.Do(func() {
-					loginStatus.Text = "Login failed, try again"
-					loginStatus.Refresh()
-					loginButton.SetText("Log into your Xiaomi account")
-					loginButton.Enable()
-				})
-				return
-			}
+			go func() {
+				r := <-lc
+				if !r.OK {
+					fyne.Do(func() {
+						loginStatus.Text = "Login failed, try again"
+						loginStatus.Refresh()
+						loginButton.SetText("Log into your Xiaomi account")
+						loginButton.Enable()
+					})
+					return
+				}
+				lc <- r
+			}()
 
 			go func() {
+				r := <-lc
 				uid, ok, reason := loginWindow(r)
+
+				if ok != true {
+					errorWindow(reason)
+				}
 
 				fyne.Do(func() {
 					if ok {
@@ -111,12 +118,9 @@ func main() {
 					} else {
 						loginStatus.Text = "Logged out"
 						loginStatus.Refresh()
+						loginButton.Show()
 					}
 				})
-
-				if !ok {
-					errorWindow(reason)
-				}
 			}()
 		},
 	)
@@ -161,28 +165,29 @@ func loginWindow(r accData) (string, bool, string) {
 	topTxt := canvas.NewText("Use below options to log into your Xiaomi account", textColor)
 	topTxt.Alignment = fyne.TextAlignCenter
 	loginUrl := widget.NewHyperlink("Open in browser", loginLink)
+	loginUrl.Alignment = fyne.TextAlignCenter
 	orTxt := canvas.NewText("or", textColor)
 	orTxt.Alignment = fyne.TextAlignCenter
-	// TODO: QR Code display here
-	loginUrl.Hide()
-	orTxt.Hide()
+	qrcode := canvas.NewImageFromReader(bytes.NewReader(r.QR), "qrcode.png")
+	qrcode.CornerRadius = 0.4
 
 	content := container.NewVBox(
 		tmTxt,
 		pBar,
 		topTxt,
 		loginUrl,
-		orTxt)
+		orTxt,
+		qrcode)
 
 	fyne.DoAndWait(func() { w.SetContent(content) })
 
-	// TODO: for loop to change timeout txt and progress bar
-
 	c := make(chan bool, 1)
 	go func() {
-		b, err := handleLogin2(r)
-
-		c <- b
+		ok := handleLogin2(r)
+		if !ok {
+			return
+		}
+		c <- ok
 	}()
 
 	fyne.DoAndWait(func() { w.Show() })
@@ -197,14 +202,13 @@ func errorWindow(errorMsg string) {
 
 	txt := canvas.NewText(errorMsg, textColor)
 	txt.Alignment = fyne.TextAlignCenter
-	txt2 := canvas.NewText("Please report this error to the developer", textColor)
-	txt2.Alignment = fyne.TextAlignCenter
+	// txt2 := canvas.NewText("Please report this error to the developer", textColor)
+	// txt2.Alignment = fyne.TextAlignCenter
 	closeBtn := widget.NewButton("Close", func() { w.Close() })
 	closeBtnCont := container.NewGridWrap(fyne.NewSize(70, 35), closeBtn)
 
 	content := container.NewVBox(
 		txt,
-		txt2,
 		closeBtnCont)
 
 	fyne.DoAndWait(func() { w.SetContent(content) })
@@ -216,17 +220,22 @@ func handleLogin1() accData {
 	flowCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	lDetails, err := hl.GetLoginUrl(flowCtx, httpClient)
+	lDetails, qr, err := hl.GetLoginUrl(flowCtx, httpClient)
 	if err != nil {
 		return accData{OK: false, Error: err}
 	}
 
-	return accData{Url: lDetails.LoginUrl, QRUrl: lDetails.QRUrl, LP: lDetails.LP, Timeout: lDetails.Timeout, OK: true}
+	return accData{Url: lDetails.LoginUrl, QR: qr, LP: lDetails.LP, Timeout: lDetails.Timeout, OK: true}
 }
 
 func handleLogin2(r accData) bool {
 	flowCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	_, _ = hl.LongPollLogin(flowCtx, httpClient, r.LP, time.Duration(r.Timeout))
+	err := hl.LongPollLogin(flowCtx, httpClient, r.LP, time.Duration(r.Timeout))
+	if err != nil {
+		fmt.Println(err)
+		errorWindow(err.Error())
+		return false
+	}
 	return true
 }

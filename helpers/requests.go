@@ -11,6 +11,7 @@ import (
 	"time"
 
 	gps "github.com/kryuchenko/google-play-scraper"
+	"github.com/skip2/go-qrcode"
 )
 
 type LoginParameters struct {
@@ -42,10 +43,10 @@ func GetVer() string {
 	return a.Version
 }
 
-func GetLoginUrl(ctx context.Context, client *http.Client) (LoginResponse, error) {
+func GetLoginUrl(ctx context.Context, client *http.Client) (LoginResponse, []byte, error) {
 	err := parseLoginParameters(ctx, client)
 	if err != nil {
-		return LoginResponse{}, err
+		return LoginResponse{}, nil, err
 	}
 
 	q := url.Values{}
@@ -63,20 +64,22 @@ func GetLoginUrl(ctx context.Context, client *http.Client) (LoginResponse, error
 
 	req, err := http.NewRequestWithContext(ctxWT, "GET", endpoint, nil)
 	if err != nil {
-		return LoginResponse{LoginUrl: "nope"}, err
+		return LoginResponse{LoginUrl: "nope"}, nil, err
 	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return LoginResponse{LoginUrl: "nope"}, err
+		return LoginResponse{LoginUrl: "nope"}, nil, err
 	}
 
 	lDetails, err := ParseXiaomiJson[LoginResponse](resp)
 	if err != nil {
-		return LoginResponse{LoginUrl: "nope"}, err
+		return LoginResponse{LoginUrl: "nope"}, nil, err
 	}
 
-	return lDetails, err
+	qr, err := qrcode.Encode(lDetails.QRUrl, qrcode.Medium, 128)
+
+	return lDetails, qr, err
 }
 
 func parseLoginParameters(ctx context.Context, client *http.Client) error {
@@ -102,25 +105,21 @@ func parseLoginParameters(ctx context.Context, client *http.Client) error {
 	return nil
 }
 
-func LongPollLogin(ctx context.Context, client *http.Client, lpUrl string, timeout time.Duration) (string, string) {
+func LongPollLogin(ctx context.Context, client *http.Client, lpUrl string, timeout time.Duration) error {
 	ctxWT, cancel := context.WithTimeout(ctx, timeout*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctxWT, "GET", lpUrl, nil)
 
 	resp, err := client.Do(req)
 	if err != nil {
-		fmt.Println(err)
-		return "", err.Error()
+		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 204 {
-		return "204", ""
-	}
 	if resp.StatusCode != 200 {
-		return fmt.Sprintf("Xiaomi responded with an unexpected status: %s, try again later", resp.Status), ""
+		return err
 	}
 
-	return "placeholder", "nil"
+	return nil
 }
 
 func TestGETReq(client *http.Client, url string) {
