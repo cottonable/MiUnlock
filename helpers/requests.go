@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 
@@ -27,7 +28,6 @@ type LoginResponse struct {
 }
 
 var (
-	regionMap   map[string]string
 	loginParams LoginParameters
 )
 
@@ -42,9 +42,31 @@ func GetVer() string {
 	return a.Version
 }
 
-func GetLoginUrl() (LoginResponse, error) {
-	request := fmt.Sprintf("https://account.xiaomi.com/longPolling/loginUrl?sid=18n_bbs_global&_json=false&serviceParam=%v&qs=%v&callback=%v&_sign=%v", loginParams.SvParam, loginParams.Qs, loginParams.CB, loginParams.Sign)
-	resp, err := http.Get(request)
+func GetLoginUrl(ctx context.Context, client *http.Client) (LoginResponse, error) {
+	err := parseLoginParameters(ctx, client)
+	if err != nil {
+		return LoginResponse{}, err
+	}
+
+	q := url.Values{}
+	q.Set("sid", "18n_bbs_global")
+	q.Set("_json", "false")
+	q.Set("serviceParam", loginParams.SvParam)
+	q.Set("qs", loginParams.Qs)
+	q.Set("callback", loginParams.CB)
+	q.Set("_sign", loginParams.Sign)
+
+	endpoint := "https://account.xiaomi.com/longPolling/loginUrl?" + q.Encode()
+
+	ctxWT, cancel := context.WithTimeout(ctx, time.Second*5)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctxWT, "GET", endpoint, nil)
+	if err != nil {
+		return LoginResponse{LoginUrl: "nope"}, err
+	}
+
+	resp, err := client.Do(req)
 	if err != nil {
 		return LoginResponse{LoginUrl: "nope"}, err
 	}
@@ -57,59 +79,62 @@ func GetLoginUrl() (LoginResponse, error) {
 	return lDetails, err
 }
 
-func parseLoginParameters() {
-	resp, err := http.Get("https://account.xiaomi.com/pass/serviceLogin?sid=18n_bbs_global&_json=true")
+func parseLoginParameters(ctx context.Context, client *http.Client) error {
+	ctxWT, cancel := context.WithTimeout(ctx, time.Second*5)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctxWT, "GET", "https://account.xiaomi.com/pass/serviceLogin?sid=18n_bbs_global&_json=true", nil)
 	if err != nil {
 		fmt.Println(err)
-		return
+		return err
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		fmt.Println(err)
+		return err
 	}
 
 	loginParams, err = ParseXiaomiJson[LoginParameters](resp)
 	if err != nil {
 		fmt.Println(err)
-		return
+		return err
 	}
+	return nil
 }
 
-func createRegionMap() {
-	type AreaConfig struct {
-		B string `json:"B"`
-		C string `json:"C"`
-		N string `json:"N"`
-	}
-	type RegionResp struct {
-		Regions []AreaConfig `json:"areaConfig"`
-	}
+func LongPollLogin(ctx context.Context, client *http.Client, lpUrl string, timeout time.Duration) (string, string) {
+	ctxWT, cancel := context.WithTimeout(ctx, timeout*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctxWT, "GET", lpUrl, nil)
 
-	resp, err := http.Get("https://account.xiaomi.com/pass2/config?key=areaConfig")
+	resp, err := client.Do(req)
 	if err != nil {
 		fmt.Println(err)
-		return
+		return "", err.Error()
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 204 {
+		return "204", ""
+	}
+	if resp.StatusCode != 200 {
+		return fmt.Sprintf("Xiaomi responded with an unexpected status: %s, try again later", resp.Status), ""
 	}
 
-	regionS, err := ParseXiaomiJson[RegionResp](resp)
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-
-	regionMap = make(map[string]string)
-	for _, region := range regionS.Regions {
-		regionMap[region.B] = region.N
-	}
+	return "placeholder", "nil"
 }
 
-func LongPollLogin(lpUrl string) (string, bool) {
-	return "placeholder", false
-}
-
-func TestGETResp(url string) {
+func TestGETReq(client *http.Client, url string) {
 	os.Remove("./response")
 
-	resp, err := http.Get(url)
+	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		fmt.Println(err)
 		return
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		fmt.Println(err)
 	}
 
 	dst, err := os.Create("./response")

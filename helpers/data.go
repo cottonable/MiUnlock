@@ -25,7 +25,8 @@ func ParseXiaomiJson[T any](resp *http.Response) (T, error) {
 	}
 
 	respT := strings.TrimPrefix(string(respB), "&&&START&&&")
-	if err := json.Unmarshal([]byte(respT), &out); err != nil {
+	fmt.Println(respT)
+	if err = json.Unmarshal([]byte(respT), &out); err != nil {
 		return out, err
 	}
 
