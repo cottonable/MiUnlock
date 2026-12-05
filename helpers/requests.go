@@ -12,6 +12,7 @@ import (
 
 	gps "github.com/kryuchenko/google-play-scraper"
 	"github.com/skip2/go-qrcode"
+	cj "go.nhat.io/cookiejar"
 )
 
 type LoginParameters struct {
@@ -105,7 +106,7 @@ func parseLoginParameters(ctx context.Context, client *http.Client) error {
 	return nil
 }
 
-func LongPollLogin(ctx context.Context, client *http.Client, lpUrl string, timeout time.Duration) error {
+func LongPollLogin(ctx context.Context, client *http.Client, lpUrl string, timeout time.Duration, j *cj.PersistentJar) error {
 	ctxWT, cancel := context.WithTimeout(ctx, timeout*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctxWT, "GET", lpUrl, nil)
@@ -116,6 +117,10 @@ func LongPollLogin(ctx context.Context, client *http.Client, lpUrl string, timeo
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		return err
+	}
+
+	if err = j.Sync(); err != nil {
 		return err
 	}
 

@@ -8,6 +8,9 @@ import (
 	"net/url"
 	"time"
 
+	cj "go.nhat.io/cookiejar"
+	"golang.org/x/net/publicsuffix"
+
 	// hl "MiUnlock/helpers"
 	"fmt"
 	"image/color"
@@ -29,6 +32,7 @@ var (
 	a          fyne.App
 	httpClient *http.Client
 	textColor  = color.White
+	jar        *cj.PersistentJar
 	ctx        context.Context
 	padded     = layout.CustomPaddedLayout{TopPadding: 10, BottomPadding: 10, LeftPadding: 10, RightPadding: 10}
 )
@@ -47,6 +51,8 @@ type accData struct {
 	Timeout int
 }
 
+// TODO: make logging into a file so that you can see where 12 year olds fail in here
+
 func main() {
 	// follow system theme
 	textColor = color.White
@@ -58,14 +64,22 @@ func main() {
 	switch isDark {
 	case true:
 		theme = "dark"
+		textColor = color.White
 	case false:
 		theme = "light"
+		textColor = color.Black
 	}
 	if err = os.Setenv("FYNE_THEME", theme); err != nil {
 		fmt.Println(err)
 	}
 
-	httpClient = &http.Client{}
+	jar = cj.NewPersistentJar(
+		cj.WithFilePath("session.json"),
+		cj.WithPublicSuffixList(publicsuffix.List),
+		cj.WithAutoSync(true),
+	)
+
+	httpClient = &http.Client{Jar: jar}
 	ctx = context.Background()
 	a = app.New()
 	w := a.NewWindow("MiUnlock")
@@ -120,6 +134,11 @@ func main() {
 						loginButton.SetText("Log into your Xiaomi account")
 						loginButton.Enable()
 					})
+				} else {
+					fyne.Do(func() {
+						loginStatus.Text = "Verifying..."
+						loginStatus.Refresh()
+					})
 				}
 			}()
 		},
@@ -135,9 +154,9 @@ func main() {
 		verText))
 
 	w.SetContent(content)
-
 	w.SetFixedSize(true)
-	// TODO: check if already logged in, if yes then change loginStatus and loginButton to logoutButton
+
+	// TODO: check if already logged in, if yes then change loginStatus and make loginButton log you out
 
 	w.ShowAndRun()
 }
@@ -147,8 +166,13 @@ func loginWindow(r accData) closeResult {
 	var w fyne.Window
 	fyne.DoAndWait(func() { w = a.NewWindow("Log in") })
 
+	flowCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	loginLink, err := url.Parse(r.Url)
 	if err != nil {
+		cancel()
+		fyne.Do(func() { w.Close() })
 		return closeResult{false, "Couldn't parse URL"}
 	}
 
@@ -170,38 +194,59 @@ func loginWindow(r accData) closeResult {
 		topTxt,
 		loginUrl,
 		orTxt,
-		container.NewHBox(layout.NewSpacer(), qrcodeCont, layout.NewSpacer())))
+		container.NewHBox(layout.NewSpacer(), qrcodeCont, layout.NewSpacer())),
+	)
 
 	fyne.DoAndWait(func() { w.SetContent(content) })
 
 	go func() {
-		flowCtx, cancel := context.WithCancel(ctx)
-		defer cancel()
 		err = handleLogin2(flowCtx, r)
 		if err != nil {
+			cancel()
+			fyne.Do(func() { w.Close() })
 			c <- closeResult{OK: false, Error: err.Error()}
+		} else {
+			cancel()
+			fyne.Do(func() { w.Close() })
+			c <- closeResult{OK: true}
 		}
-		c <- closeResult{OK: true}
 	}()
 
 	go func() {
+		timer := time.NewTimer(time.Second)
+		defer timer.Stop()
+
 		for t := r.Timeout; t > 0; t-- {
+			if ctx.Err() != nil {
+				c <- closeResult{OK: false, Error: ctx.Err().Error()}
+			}
 			p := percent.PercentOf(t, r.Timeout)
-			fyne.Do(func() { pBar.SetValue(p) })
-			meow := fmt.Sprintf("You have %v seconds left until timeout", t)
-			pBar.TextFormatter = func() string { return meow }
-			time.Sleep(1 * time.Second)
+			meow := fmt.Sprintf("%v seconds left until timeout", t)
+			fyne.Do(func() {
+				pBar.TextFormatter = func() string { return meow }
+				pBar.SetValue(p)
+			})
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(time.Second)
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
 		}
 	}()
 
-	w.SetOnClosed(func() {
+	w.SetCloseIntercept(func() {
+		fyne.Do(func() { w.Close() })
 		c <- closeResult{OK: false, Error: "Log in operation cancelled by user"}
 	})
-
 	w.SetFixedSize(true)
-
 	fyne.DoAndWait(func() { w.Show() })
-
 	return <-c
 }
 
@@ -239,8 +284,8 @@ func handleLogin1() accData {
 	return accData{Url: lDetails.LoginUrl, QR: qr, LP: lDetails.LP, Timeout: lDetails.Timeout, OK: true}
 }
 
-func handleLogin2(ctx context.Context, r accData) error {
-	err := hl.LongPollLogin(ctx, httpClient, r.LP, time.Duration(r.Timeout))
+func handleLogin2(flowCtx context.Context, r accData) error {
+	err := hl.LongPollLogin(flowCtx, httpClient, r.LP, time.Duration(r.Timeout), jar)
 	if err != nil {
 		fmt.Println(err)
 		return err

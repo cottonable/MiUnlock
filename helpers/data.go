@@ -5,11 +5,29 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 )
 
-type config struct {
-	Ver string `json:"mi_version"`
+var (
+	ParsedCookies cookies
+)
+
+type cookies struct {
+	XiaomiCom struct {
+		DeviceID struct {
+			Name  string `json:"Name"`
+			Value string `json:"Value"`
+		} `json:"account.xiaomi.com;/;deviceId"`
+		PassToken struct {
+			Name  string `json:"Name"`
+			Value string `json:"Value"`
+		} `json:"account.xiaomi.com;/;passToken"`
+		UserID struct {
+			Name  string `json:"Name"`
+			Value string `json:"Value"`
+		} `json:"account.xiaomi.com;/;userId"`
+	} `json:"xiaomi.com"`
 }
 
 func ParseXiaomiJson[T any](resp *http.Response) (T, error) {
@@ -31,4 +49,19 @@ func ParseXiaomiJson[T any](resp *http.Response) (T, error) {
 	}
 
 	return out, nil
+}
+
+func parseCookies() error {
+	file, err := os.Open("session.json")
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	fileRead, err := io.ReadAll(file)
+
+	if err = json.Unmarshal(fileRead, &ParsedCookies); err != nil {
+		return err
+	}
+
+	return nil
 }
