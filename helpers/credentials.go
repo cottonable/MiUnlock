@@ -1,0 +1,150 @@
+package helpers
+
+import (
+	"encoding/json/v2"
+	"fmt"
+	"net/http"
+	"os"
+
+	"github.com/zalando/go-keyring"
+)
+
+var (
+	JarMap map[string]string
+)
+
+func SaveMapLocally() error {
+	err := keyring.Set("MiUnlock", "test", "1234")
+	if err != nil {
+		return err
+	}
+
+	err = keyring.Delete("MiUnlock", "test")
+	if err != nil {
+		return err
+	}
+
+	var success bool
+	for k, v := range JarMap {
+		err = keyring.Set("MiUnlock", k, v)
+		if err != nil {
+			success = false
+			break
+		}
+		fmt.Printf("Attempted to add %s to keyring", k)
+		success = true
+	}
+
+	if success == false {
+		fmt.Println("Failed to add to keyring, falling back to JSON")
+		err = SaveCookiesToJson()
+		if err != nil {
+			fmt.Println("Failed to save cookies to JSON")
+		}
+	}
+
+	return nil
+}
+
+// MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP MAP
+
+func AddCookiesToMap(r *http.Response) error {
+	var cs []string
+	if JarMap == nil {
+		JarMap = make(map[string]string)
+	}
+
+	for _, c := range r.Cookies() {
+		if c.Name == "deviceId" || c.Name == "userId" || c.Name == "passToken" {
+			JarMap[c.Name] = c.Value
+			cs = append(cs, c.Name)
+		}
+	}
+	fmt.Println("Added or changed cookies: ", cs)
+	return nil
+}
+
+func GetCookieFromMap(key string) string {
+	value := JarMap[key]
+	return value
+}
+
+func ClearCookiesMap() {
+	clear(JarMap)
+}
+
+// KEYRING KEYRING KEYRING KEYRING KEYRING KEYRING KEYRING KEYRING KEYRING KEYRING
+
+func SaveCookiesToKeyring() error {
+	for key, value := range JarMap {
+		err := keyring.Set("MiUnlock", key, value)
+		if err != nil {
+			return err
+		}
+	}
+	fmt.Println("Successfully saved cookies to keyring")
+	return nil
+}
+
+func LoadCookiesFromKeyring() error {
+	cookiesToLoad := []string{"deviceId", "userId", "passToken"}
+	if JarMap == nil {
+		JarMap = make(map[string]string)
+	}
+
+	for _, cookie := range cookiesToLoad {
+		value, err := keyring.Get("MiUnlock", cookie)
+		if err != nil {
+			return err
+		}
+		JarMap[cookie] = value
+	}
+	return nil
+}
+
+func ClearCookiesInKeyring() error {
+	err := keyring.DeleteAll("MiUnlock")
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+// JSON JSON JSON JSON JSON JSON JSON JSON JSON JSON JSON JSON JSON JSON
+
+func SaveCookiesToJson() error {
+	toSave, _ := json.Marshal(JarMap)
+
+	err := os.WriteFile("cookies.json", toSave, 0600)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func LoadCookiesFromJson() error {
+	file, err := os.ReadFile("cookies.json")
+	if err != nil {
+		return err
+	}
+
+	if JarMap == nil {
+		JarMap = make(map[string]string)
+	}
+
+	err = json.Unmarshal(file, &JarMap)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func ClearCookiesJson() error {
+	err := os.Remove("cookies.json")
+	if err != nil {
+		return err
+	}
+	return nil
+}
