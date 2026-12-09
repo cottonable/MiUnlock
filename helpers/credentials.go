@@ -60,7 +60,11 @@ func AddCookiesToMap(r *http.Response) error {
 			cs = append(cs, c.Name)
 		}
 	}
-	fmt.Println("Added or changed cookies: ", cs)
+	if cs != nil {
+		fmt.Println("Added or changed cookies: ", cs)
+	} else {
+		fmt.Println("No cookies added or changed")
+	}
 	return nil
 }
 
