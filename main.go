@@ -24,14 +24,18 @@ import (
 const version string = "dev"
 
 var (
-	theme      string
-	loggedIn   = false
-	a          fyne.App
-	textColor  color.Color
-	mw         fyne.Window
-	httpClient *http.Client
-	ctx        context.Context
-	padded     = layout.CustomPaddedLayout{TopPadding: 10, BottomPadding: 10, LeftPadding: 10, RightPadding: 10}
+	saveMethod   string
+	theme        string
+	loggedIn     = false
+	a            fyne.App
+	textColor    color.Color
+	mw           fyne.Window
+	httpClient   *http.Client
+	loginButton  *widget.Button
+	applyButton  *widget.Button
+	unlockButton *widget.Button
+	ctx          context.Context
+	padded       = layout.CustomPaddedLayout{TopPadding: 10, BottomPadding: 10, LeftPadding: 10, RightPadding: 10}
 )
 
 type closeResult struct {
@@ -64,25 +68,19 @@ func main() {
 	loginStatus := canvas.NewText("Logged out", textColor)
 	loginStatus.Alignment = fyne.TextAlignCenter
 
-	var loginButton *widget.Button
-	var applyButton *widget.Button
-	var unlockButton *widget.Button
-
 	loginButton = widget.NewButton(
 		"Log into your Xiaomi account",
 		func() {
 			if loggedIn == false {
 				fyne.Do(func() {
 					loginButton.SetText("Continue in pop-up")
-					loginButton.Disable()
-					applyButton.Disable()
-					unlockButton.Disable()
+					manageUiButtons(false)
 					loginStatus.Text = "Waiting..."
 					loginStatus.Refresh()
 				})
 				lc := make(chan accData, 1)
 				go func() {
-					r := handleLogin1()
+					r := handleLogin()
 					if r.Error != nil {
 						fmt.Println(r.Error)
 						lc <- accData{OK: false, Error: r.Error}
@@ -108,25 +106,22 @@ func main() {
 							loginStatus.Text = "Login failed, try again"
 							loginStatus.Refresh()
 							loginButton.SetText("Log into your Xiaomi account")
-							loginButton.Enable()
-							applyButton.Enable()
-							unlockButton.Enable()
+							manageUiButtons(true)
 						})
 						return
 					}
 					uid := hl.GetCookieFromMap("userId")
-					err := hl.SaveCookiesToKeyring()
+					err := hl.SaveCookiesLocally()
 					if err != nil {
 						errorWindow(err.Error())
+						return
 					}
 					loggedIn = true
 					fyne.Do(func() {
 						loginStatus.Text = "Logged in as: " + uid
 						loginStatus.Refresh()
 						loginButton.SetText("Log out")
-						loginButton.Enable()
-						applyButton.Enable()
-						unlockButton.Enable()
+						manageUiButtons(true)
 					})
 				}()
 			} else if loggedIn == true {
@@ -140,6 +135,7 @@ func main() {
 					loginStatus.Text = "Logged out"
 					loginStatus.Refresh()
 					loginButton.Text = "Log into your Xiaomi account"
+					loginButton.Refresh()
 				})
 				loggedIn = false
 			}
@@ -148,9 +144,7 @@ func main() {
 
 	applyButton = widget.NewButton("Apply for Bootloader Unlock", func() {
 		fyne.Do(func() {
-			loginButton.Disable()
-			applyButton.Disable()
-			unlockButton.Disable()
+			manageUiButtons(false)
 			mw.Hide()
 		})
 	},
@@ -158,9 +152,7 @@ func main() {
 
 	unlockButton = widget.NewButton("Unlock the Bootloader", func() {
 		fyne.Do(func() {
-			loginButton.Disable()
-			applyButton.Disable()
-			unlockButton.Disable()
+			manageUiButtons(false)
 			mw.Hide()
 		})
 	},
@@ -178,6 +170,20 @@ func main() {
 
 	mw.SetContent(content)
 	mw.SetFixedSize(true)
+
+	go func() {
+		initCookies()
+		if loggedIn == true {
+			uid := hl.GetCookieFromMap("userId")
+			fyne.Do(func() {
+				loginStatus.Text = "Logged in as: " + uid
+				loginStatus.Refresh()
+				loginButton.Text = "Log out"
+				loginButton.Refresh()
+			})
+		}
+		return
+	}()
 
 	// TODO: check if already logged in, if yes then change loginStatus and make loginButton log you out
 
@@ -228,7 +234,7 @@ func loginWindow(r accData) closeResult {
 	fyne.DoAndWait(func() { w.SetContent(content) })
 
 	go func() {
-		err = handleLogin2(flowCtx, r)
+		err = hl.LongPollLogin(flowCtx, httpClient, r.LP, time.Duration(r.Timeout))
 		if err != nil {
 			cancel()
 			fyne.Do(func() { w.Close() })
@@ -299,8 +305,7 @@ func errorWindow(errorMsg string) {
 	fyne.DoAndWait(func() { w.Show() })
 }
 
-// i wanna kill myself
-func handleLogin1() accData {
+func handleLogin() accData {
 	flowCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -310,15 +315,6 @@ func handleLogin1() accData {
 	}
 
 	return accData{Url: lDetails.LoginUrl, QRUrl: lDetails.QRUrl, LP: lDetails.LP, Timeout: lDetails.Timeout, OK: true}
-}
-
-func handleLogin2(flowCtx context.Context, r accData) error {
-	err := hl.LongPollLogin(flowCtx, httpClient, r.LP, time.Duration(r.Timeout))
-	if err != nil {
-		fmt.Println(err)
-		return err
-	}
-	return nil
 }
 
 func getSystemTheme() string {
@@ -335,4 +331,43 @@ func getSystemTheme() string {
 		return "light"
 	}
 	return "dark"
+}
+
+func initCookies() {
+	err := hl.LoadCookiesFromKeyring()
+	if err == nil {
+		saveMethod = "keyring"
+		loggedIn = true
+		return
+	}
+	fmt.Println("Cookies couldn't be loaded from keyring")
+	fmt.Println(err)
+
+	err = hl.LoadCookiesFromJson()
+	if err == nil {
+		saveMethod = "json"
+		loggedIn = true
+		return
+	}
+	fmt.Println("Cookies couldn't be loaded from JSON")
+	fmt.Println(err)
+	return
+}
+
+func manageUiButtons(state bool) {
+	switch state {
+	case true:
+		fyne.Do(func() {
+			loginButton.Enable()
+			applyButton.Enable()
+			unlockButton.Enable()
+		})
+	case false:
+		fyne.Do(func() {
+			loginButton.Disable()
+			applyButton.Disable()
+			unlockButton.Disable()
+		})
+	}
+	return
 }

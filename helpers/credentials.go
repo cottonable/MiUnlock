@@ -13,7 +13,7 @@ var (
 	JarMap map[string]string
 )
 
-func SaveMapLocally() error {
+func SaveCookiesLocally() error {
 	err := keyring.Set("MiUnlock", "test", "1234")
 	if err != nil {
 		return err
@@ -31,16 +31,18 @@ func SaveMapLocally() error {
 			success = false
 			break
 		}
-		fmt.Printf("Attempted to add %s to keyring", k)
+		fmt.Printf("Attempted to add %s to keyring\n", k)
 		success = true
 	}
 
 	if success == false {
 		fmt.Println("Failed to add to keyring, falling back to JSON")
-		err = SaveCookiesToJson()
+		err = saveCookiesToJson()
 		if err != nil {
 			fmt.Println("Failed to save cookies to JSON")
 		}
+	} else {
+		fmt.Println("Successfully saved cookies to keyring")
 	}
 
 	return nil
@@ -79,7 +81,7 @@ func ClearCookiesMap() {
 
 // KEYRING KEYRING KEYRING KEYRING KEYRING KEYRING KEYRING KEYRING KEYRING KEYRING
 
-func SaveCookiesToKeyring() error {
+func saveCookiesToKeyring() error {
 	for key, value := range JarMap {
 		err := keyring.Set("MiUnlock", key, value)
 		if err != nil {
@@ -116,7 +118,7 @@ func ClearCookiesInKeyring() error {
 
 // JSON JSON JSON JSON JSON JSON JSON JSON JSON JSON JSON JSON JSON JSON
 
-func SaveCookiesToJson() error {
+func saveCookiesToJson() error {
 	toSave, _ := json.Marshal(JarMap)
 
 	err := os.WriteFile("cookies.json", toSave, 0600)
