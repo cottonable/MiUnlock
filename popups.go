@@ -26,3 +26,43 @@ func errorWindow(errorMsg string) {
 	w.SetFixedSize(true)
 	fyne.DoAndWait(func() { w.Show() })
 }
+
+func confirmationWindow(notif string) bool {
+	rc := make(chan bool, 1)
+	var w fyne.Window
+	fyne.Do(func() { w = a.NewWindow("Are you sure?") })
+
+	txt := canvas.NewText("test test test", textColor)
+	txt.Alignment = fyne.TextAlignCenter
+
+	yesBtn := widget.NewButton("Yes", func() {
+		w.Close()
+		rc <- true
+	})
+	yesBtnCont := container.NewGridWrap(fyne.NewSize(70, 35), yesBtn)
+	noBtn := widget.NewButton("No", func() {
+		w.Close()
+		rc <- false
+	})
+	noBtnCont := container.NewGridWrap(fyne.NewSize(70, 35), noBtn)
+
+	btnCont := container.NewHBox(yesBtnCont, noBtnCont)
+	spacer := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0), btnCont)
+
+	content := container.New(padded, container.NewVBox(
+		txt,
+		container.NewHBox(layout.NewSpacer(), spacer, layout.NewSpacer())))
+
+	fyne.Do(func() { w.SetContent(content) })
+	fyne.Do(func() { w.SetFixedSize(true) })
+
+	fyne.Do(func() {
+		w.SetCloseIntercept(func() {
+			w.Close()
+			rc <- false
+		})
+	})
+
+	fyne.Do(func() { w.Show() })
+	return <-rc
+}
