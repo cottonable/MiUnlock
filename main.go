@@ -121,24 +121,32 @@ func main() {
 					})
 				}()
 			} else if loggedIn == true {
-				hl.ClearCookiesMap()
-				err := hl.ClearCookiesInKeyring()
-				if err != nil {
-					fmt.Println(err)
-				}
+				go func() {
+					conf := confirmationWindow("Are you sure you want to log out?")
+					if conf == true {
+						hl.ClearCookiesMap()
+						err := hl.ClearCookiesInKeyring()
+						if err != nil {
+							fmt.Println(err)
+						}
 
-				fyne.Do(func() {
-					loginStatus.Text = "Logged out"
-					loginStatus.Refresh()
-					loginButton.Text = "Log into your Xiaomi account"
-					loginButton.Refresh()
-				})
-				loggedIn = false
+						fyne.Do(func() {
+							loginStatus.Text = "Logged out"
+							loginStatus.Refresh()
+							loginButton.Text = "Log into your Xiaomi account"
+							loginButton.Refresh()
+						})
+						loggedIn = false
+					} else if conf == false {
+						return
+					}
+				}()
 			}
 		},
 	)
 
 	applyButton = widget.NewButton("Apply for Bootloader Unlock", func() {
+		// TODO: get statusToken
 		fyne.Do(func() {
 			manageUiButtons(false)
 			mw.Hide()

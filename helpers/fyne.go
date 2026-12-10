@@ -8,6 +8,8 @@ import (
 )
 
 // this is some fucking bullshit, this is literally code from fyne docs, but they just couldn't make it an actual function lmao wtf
+// from here if anyone's interested: https://docs.fyne.io/extend/numerical-entry/
+// not like anyone is going to read this either way, everyone uses ai now
 
 type NumericalEntry struct {
 	widget.Entry

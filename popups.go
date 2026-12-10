@@ -32,7 +32,7 @@ func confirmationWindow(notif string) bool {
 	var w fyne.Window
 	fyne.Do(func() { w = a.NewWindow("Are you sure?") })
 
-	txt := canvas.NewText("test test test", textColor)
+	txt := canvas.NewText(notif, textColor)
 	txt.Alignment = fyne.TextAlignCenter
 
 	yesBtn := widget.NewButton("Yes", func() {
