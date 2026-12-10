@@ -143,6 +143,7 @@ func main() {
 			manageUiButtons(false)
 			mw.Hide()
 		})
+		applyWindow()
 	},
 	)
 
@@ -218,6 +219,7 @@ func initCookies() {
 	}
 	fmt.Println("Cookies couldn't be loaded from JSON")
 	fmt.Println(err)
+	fmt.Println("No cookies found, proceeding logged out")
 	return
 }
 
