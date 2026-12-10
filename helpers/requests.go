@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"time"
 
 	gps "github.com/kryuchenko/google-play-scraper"
@@ -20,9 +21,8 @@ type LoginParameters struct {
 	CB        string `json:"callback"`
 	Sign      string `json:"_sign"`
 	Qs        string `json:"qs"`
-	Nonce     string `json:"nonce"`
+	Nonce     int    `json:"nonce"`
 	Ssecurity string `json:"ssecurity"`
-	Psecurity string `json:"psecurity"`
 	Location  string `json:"location"`
 }
 
@@ -49,7 +49,7 @@ func GetVer() string {
 }
 
 func GetLoginUrl(ctx context.Context, client *http.Client) (LoginResponse, error) {
-	err := parseLoginParameters(ctx, client)
+	err := parseLoginParameters(ctx, client, "18n_bbs_global", false, false)
 	if err != nil {
 		return LoginResponse{}, err
 	}
@@ -90,15 +90,28 @@ func GetLoginUrl(ctx context.Context, client *http.Client) (LoginResponse, error
 	return lDetails, err
 }
 
-// TODO: make custom sid thru params and bool if add &checkSafeAddress=True
-func parseLoginParameters(ctx context.Context, client *http.Client) error {
+func parseLoginParameters(ctx context.Context, client *http.Client, sid string, csa bool, ifcookies bool) error {
 	ctxWT, cancel := context.WithTimeout(ctx, time.Second*5)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctxWT, "GET", "https://account.xiaomi.com/pass/serviceLogin?sid=18n_bbs_global&_json=true", nil)
+
+	q := url.Values{}
+	q.Set("sid", sid)
+	q.Set("_json", "True")
+	if csa == true {
+		q.Set("checkSafeAddress", "True")
+	}
+
+	endpoint := "https://account.xiaomi.com/pass/serviceLogin?" + q.Encode()
+
+	req, err := http.NewRequestWithContext(ctxWT, "GET", endpoint, nil)
 	if err != nil {
 		fmt.Println(err)
 		return err
 	}
+
+	req.AddCookie(&http.Cookie{Name: "deviceId", Value: JarMap["deviceId"]})
+	req.AddCookie(&http.Cookie{Name: "userId", Value: JarMap["userId"]})
+	req.AddCookie(&http.Cookie{Name: "passToken", Value: JarMap["passToken"]})
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -143,13 +156,13 @@ func LongPollLogin(ctx context.Context, client *http.Client, lpUrl string, timeo
 	return nil
 }
 
-func GetServiceToken(ctx context.Context, client *http.Client) (error, string) {
-	err := parseLoginParameters(ctx, client)
+func GetServiceToken(ctx context.Context, client *http.Client) error {
+	err := parseLoginParameters(ctx, client, "18n_bbs_global", false, true)
 	if err != nil {
-		return err, ""
+		return err
 	}
 
-	toComp := fmt.Sprintf("nonce=%s&%s", loginParams.Nonce, loginParams.Ssecurity)
+	toComp := fmt.Sprintf("nonce=%s&%s", strconv.Itoa(loginParams.Nonce), loginParams.Ssecurity)
 	h := sha1.New()
 	h.Write([]byte(toComp))
 	sum := h.Sum(nil)
@@ -160,23 +173,24 @@ func GetServiceToken(ctx context.Context, client *http.Client) (error, string) {
 
 	endpoint := loginParams.Location + "&" + q.Encode()
 
-	ctxWT, cancel := context.WithTimeout(ctx, time.Second*5)
+	ctxWT, cancel := context.WithTimeout(ctx, time.Second*30)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctxWT, "GET", endpoint, nil)
 	if err != nil {
-		return err, ""
+		return err
 	}
+
+	req.AddCookie(&http.Cookie{Name: "deviceId", Value: JarMap["deviceId"]})
+	req.AddCookie(&http.Cookie{Name: "userId", Value: JarMap["userId"]})
+	req.AddCookie(&http.Cookie{Name: "passToken", Value: JarMap["passToken"]})
+
 	resp, err := client.Do(req)
 	if err != nil {
-		return err, ""
+		return err
 	}
 	defer resp.Body.Close()
 
-	fmt.Println(resp.StatusCode)
-	fmt.Println(endpoint)
-	fmt.Println(resp.Body)
-
-	return nil, string(resp.StatusCode)
+	return nil
 }
 
 func TestGETReq(client *http.Client, url string) {

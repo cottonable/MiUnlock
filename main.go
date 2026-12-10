@@ -146,7 +146,11 @@ func main() {
 	)
 
 	applyButton = widget.NewButton("Apply for Bootloader Unlock", func() {
-		// TODO: get statusToken
+		err := hl.GetServiceToken(ctx, httpClient)
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
 		fyne.Do(func() {
 			manageUiButtons(false)
 			mw.Hide()

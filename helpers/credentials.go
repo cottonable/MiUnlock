@@ -57,7 +57,7 @@ func AddCookiesToMap(r *http.Response) error {
 	}
 
 	for _, c := range r.Cookies() {
-		if c.Name == "deviceId" || c.Name == "userId" || c.Name == "passToken" {
+		if c.Name == "deviceId" || c.Name == "userId" || c.Name == "passToken" || c.Name == "new_bbs_serviceToken" {
 			JarMap[c.Name] = c.Value
 			cs = append(cs, c.Name)
 		}
