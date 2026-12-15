@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -45,14 +46,14 @@ var (
 func GetVer() (string, string, error) {
 	a, err := gps.NewClient(gps.WithThrottle(200*time.Millisecond)).App(context.Background(), "com.mi.global.bbs", gps.AppOptions{})
 	if err != nil {
-		fmt.Println(err)
+		slog.Error(err.Error())
 		return "5.4.11", "500411", err
 	}
-	fmt.Println("Got app version:", a.Version)
+	slog.Info("Got app version:", a.Version)
 
 	_, err = fmt.Sscanf(a.Version, "%d.%d.%d", &major, &minor, &patch)
 	if err != nil {
-		fmt.Println(err)
+		slog.Error(err.Error())
 		return "5.4.11", "500411", err
 	}
 	verCode := major*100000 + minor*100 + patch
@@ -222,21 +223,21 @@ func ApplyRequest(ctx context.Context, client *http.Client, verName string, verC
 
 	resp, err := client.Do(req)
 	if err != nil {
-		fmt.Println(err)
+		slog.Error(err.Error())
 		AppendAndScroll(logsDisplay, err.Error()+"\n")
 		return
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != 200 {
-		fmt.Println(err)
+		slog.Error(err.Error())
 		AppendAndScroll(logsDisplay, err.Error()+"\n")
 		return
 	}
 
 	ar, err := ParseApplyJson(resp)
 	if err != nil {
-		fmt.Println(err)
+		slog.Error(err.Error())
 		AppendAndScroll(logsDisplay, err.Error()+"\n")
 		return
 	}
@@ -244,14 +245,14 @@ func ApplyRequest(ctx context.Context, client *http.Client, verName string, verC
 	if ar.Code != 0 {
 		endTime := time.Now()
 		errorString := fmt.Sprint(reqNum, " | ", endTime.Sub(startTime).Truncate(time.Millisecond), " | ", ar.Code, ar.Msg)
-		fmt.Println(errorString)
+		slog.Error(errorString)
 		AppendAndScroll(logsDisplay, errorString+"\n")
 		return
 	}
 
 	endTime := time.Now()
 	resultString := fmt.Sprint(reqNum, " | ", endTime.Sub(startTime).Truncate(time.Millisecond), " | ", ar.Code, " | ", ar.Result)
-	fmt.Println(resultString)
+	slog.Info(resultString)
 	AppendAndScroll(logsDisplay, resultString+"\n")
 	return
 }
@@ -261,24 +262,24 @@ func TestGETReq(client *http.Client, url string) {
 
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
-		fmt.Println(err)
+		slog.Error(err.Error())
 		return
 	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		fmt.Println(err)
+		slog.Error(err.Error())
 	}
 
 	dst, err := os.Create("./response")
 	if err != nil {
-		fmt.Println(err)
+		slog.Error(err.Error())
 		return
 	}
 	defer dst.Close()
 
 	if _, err = io.Copy(dst, resp.Body); err != nil {
-		fmt.Println(err)
+		slog.Error(err.Error())
 		return
 	}
 }

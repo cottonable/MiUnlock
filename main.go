@@ -53,8 +53,6 @@ type accData struct {
 	Timeout int
 }
 
-// TODO: make logging into a file so that you can see where 12 year olds fail in here
-
 func main() {
 	err := os.MkdirAll("./logs", 0755)
 	if err != nil {
@@ -71,17 +69,20 @@ func main() {
 	logger := slog.New(slog.NewTextHandler(multiWriter, nil))
 	slog.SetDefault(logger)
 
+	// ascii art print
 	fmt.Fprintln(multiWriter, `             __  __           ___                   __         `)
 	fmt.Fprintln(multiWriter, ` /'\_/`+"`"+`\  __/\ \/\ \         /\_ \                 /\ \        `)
 	fmt.Fprintln(multiWriter, `/\      \/\_\ \ \ \ \    ___ \//\ \     ___     ___\ \ \/'\    `)
 	fmt.Fprintln(multiWriter, `\ \ \__\ \/\ \ \ \ \ \ /' _ `+"`"+`\ \ \ \   / __`+"`"+`\  /'___\ \ , <    `)
 	fmt.Fprintln(multiWriter, ` \ \ \_/\ \ \ \ \ \_\ \/\ \/\ \ \_\ \_/\ \L\ \/\ \__/\ \ \\`+"`"+`\  `)
 	fmt.Fprintln(multiWriter, `  \ \_\\ \_\ \_\ \_____\ \_\ \_\/\____\ \____/\ \____\\ \_\ \_\`)
-	fmt.Fprintln(multiWriter, `   \/_/ \/_/\/_/\/_____/\/_/\/_/\/____/\/___/  \/____/ \/_/\/_/`)
+	fmt.Fprintln(multiWriter, `   \/_/ \/_/\/_/\/_____/\/_/\/_/\/____/\/___/  \/____/ \/_/\/_/ - `+version)
+	fmt.Fprintln(multiWriter, "made by cottonable (ctn.sh) // github.com/cottonable/miunlock")
+	fmt.Fprintln(multiWriter, "")
 
 	theme = getSystemTheme()
 	if err = os.Setenv("FYNE_THEME", theme); err != nil {
-		fmt.Println(err)
+		slog.Error(err.Error())
 	}
 
 	httpClient = &http.Client{}
@@ -106,7 +107,7 @@ func main() {
 				go func() {
 					r := handleLogin()
 					if r.Error != nil {
-						fmt.Println(r.Error)
+						slog.Error(r.Error.Error())
 						lc <- accData{OK: false, Error: r.Error}
 						errorWindow(r.Error.Error())
 						fyne.Do(func() {
@@ -153,9 +154,9 @@ func main() {
 					conf := confirmationWindow("Are you sure you want to log out?")
 					if conf == true {
 						hl.ClearCookiesMap()
-						err := hl.ClearCookiesInKeyring()
+						err = hl.ClearCookiesInKeyring()
 						if err != nil {
-							fmt.Println(err)
+							slog.Error(err.Error())
 						}
 
 						fyne.Do(func() {
@@ -247,7 +248,7 @@ func main() {
 func getSystemTheme() string {
 	isDark, err := dark.IsDarkMode()
 	if err != nil {
-		fmt.Println(err)
+		slog.Error(err.Error())
 	}
 	switch isDark {
 	case true:
@@ -267,8 +268,8 @@ func initCookies() {
 		loggedIn = true
 		return
 	}
-	fmt.Println("Cookies couldn't be loaded from keyring")
-	fmt.Println(err)
+	slog.Error("Cookies couldn't be loaded from keyring")
+	slog.Error(err.Error())
 
 	err = hl.LoadCookiesFromJson()
 	if err == nil {
@@ -276,9 +277,9 @@ func initCookies() {
 		loggedIn = true
 		return
 	}
-	fmt.Println("Cookies couldn't be loaded from JSON")
-	fmt.Println(err)
-	fmt.Println("No cookies found, proceeding logged out")
+	slog.Error("Cookies couldn't be loaded from JSON")
+	slog.Error(err.Error())
+	slog.Error("No cookies found, proceeding logged out")
 	return
 }
 

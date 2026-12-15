@@ -2,7 +2,7 @@ package helpers
 
 import (
 	"encoding/json/v2"
-	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 
@@ -31,18 +31,18 @@ func SaveCookiesLocally() error {
 			success = false
 			break
 		}
-		fmt.Printf("Attempted to add %s to keyring\n", k)
+		slog.Info("Attempted to add "+"k"+"to keyring\n", k)
 		success = true
 	}
 
 	if success == false {
-		fmt.Println("Failed to add to keyring, falling back to JSON")
+		slog.Error("Failed to add to keyring, falling back to JSON")
 		err = saveCookiesToJson()
 		if err != nil {
-			fmt.Println("Failed to save cookies to JSON")
+			slog.Error("Failed to save cookies to JSON")
 		}
 	} else {
-		fmt.Println("Successfully saved cookies to keyring")
+		slog.Info("Successfully saved cookies to keyring")
 	}
 
 	return nil
@@ -63,9 +63,9 @@ func AddCookiesToMap(r *http.Response) error {
 		}
 	}
 	if cs != nil {
-		fmt.Println("Added or changed cookies: ", cs)
+		slog.Info("Added or changed cookies: ", cs)
 	} else {
-		fmt.Println("No cookies added or changed")
+		slog.Info("No cookies added or changed")
 	}
 	return nil
 }
@@ -88,7 +88,7 @@ func saveCookiesToKeyring() error {
 			return err
 		}
 	}
-	fmt.Println("Successfully saved cookies to keyring")
+	slog.Info("Successfully saved cookies to keyring")
 	return nil
 }
 

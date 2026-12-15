@@ -3,7 +3,7 @@ package main
 import (
 	hl "MiUnlock/helpers"
 	"context"
-	"fmt"
+	"log/slog"
 	"strconv"
 	"sync"
 	"time"
@@ -47,12 +47,12 @@ func applyWindow() {
 			})
 			resp, err := ntp.Query("time.cloudflare.com:123")
 			if err != nil {
-				fmt.Println(err)
+				slog.Error(err.Error())
 				errorWindow(err.Error())
 				return
 			}
 			time1 := time.Now().Add(resp.ClockOffset)
-			fmt.Println("Current time: " + time1.In(beijing).Format(time.RFC3339Nano))
+			slog.Info("Current time: " + time1.In(beijing).Format(time.RFC3339Nano))
 
 			loc, _ := time.LoadLocation("Asia/Shanghai")
 			year, month, day := time.Now().In(loc).Date()
@@ -64,16 +64,16 @@ func applyWindow() {
 			//startTimer := time.NewTimer(waitTime*time.Second)
 			defer startTimer.Stop()
 
-			fmt.Println("Wait time: " + waitTime.String())
+			slog.Info("Wait time: " + waitTime.String())
 
 			loopTimer := time.NewTimer(time.Second)
 			defer loopTimer.Stop()
-			fmt.Println("start timer and loop")
+			slog.Info("start timer and loop")
 
 		waitLoop:
 			for {
 				if startBtnCtx.Err() != nil {
-					fmt.Println(startBtnCtx.Err().Error())
+					slog.Error(startBtnCtx.Err().Error())
 					errorWindow(startBtnCtx.Err().Error())
 					return
 				}
@@ -84,7 +84,7 @@ func applyWindow() {
 						durationTxt.Text = "Operation cancelled"
 						durationTxt.Refresh()
 					})
-					fmt.Println("triggered cancellation")
+					slog.Info("triggered cancellation")
 					return
 				}
 				wt := time.Until(startSpam)
@@ -108,7 +108,7 @@ func applyWindow() {
 				}
 			}
 
-			fmt.Println("end timer and loop")
+			slog.Info("end timer and loop")
 
 			var whichRequest int = 0
 			for ra := 125; ra > 0; ra-- {
@@ -134,7 +134,7 @@ func applyWindow() {
 
 			wg.Wait()
 
-			fmt.Println("finished sending all requests")
+			slog.Info("finished sending all requests")
 			fyne.Do(func() {
 				durationTxt.Text = "Sending finished, watch logs for last requests"
 				durationTxt.Refresh()
@@ -211,7 +211,7 @@ func applyWindow() {
 				durationTxt.Text = "Failed :( check error msg"
 				durationTxt.Refresh()
 			})
-			fmt.Println(err)
+			slog.Error(err.Error())
 			errorWindow(err.Error())
 			return
 		}
@@ -221,7 +221,7 @@ func applyWindow() {
 				durationTxt.Text = "Failed :( check error msg"
 				durationTxt.Refresh()
 			})
-			fmt.Println(err)
+			slog.Error(err.Error())
 			errorWindow(err.Error())
 			return
 		}
