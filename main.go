@@ -5,8 +5,11 @@ import (
 	"context"
 	"fmt"
 	"image/color"
+	"io"
+	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
@@ -53,8 +56,31 @@ type accData struct {
 // TODO: make logging into a file so that you can see where 12 year olds fail in here
 
 func main() {
+	err := os.MkdirAll("./logs", 0755)
+	if err != nil {
+		panic(err)
+	}
+	logTS := time.Now().Format("02012006_150405")
+	logFileName := fmt.Sprintf("./logs/miunlock-%s.log", logTS)
+	f, err := os.OpenFile(logFileName, os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		panic(err)
+	}
+
+	multiWriter := io.MultiWriter(os.Stdout, f)
+	logger := slog.New(slog.NewTextHandler(multiWriter, nil))
+	slog.SetDefault(logger)
+
+	fmt.Fprintln(multiWriter, `             __  __           ___                   __         `)
+	fmt.Fprintln(multiWriter, ` /'\_/`+"`"+`\  __/\ \/\ \         /\_ \                 /\ \        `)
+	fmt.Fprintln(multiWriter, `/\      \/\_\ \ \ \ \    ___ \//\ \     ___     ___\ \ \/'\    `)
+	fmt.Fprintln(multiWriter, `\ \ \__\ \/\ \ \ \ \ \ /' _ `+"`"+`\ \ \ \   / __`+"`"+`\  /'___\ \ , <    `)
+	fmt.Fprintln(multiWriter, ` \ \ \_/\ \ \ \ \ \_\ \/\ \/\ \ \_\ \_/\ \L\ \/\ \__/\ \ \\`+"`"+`\  `)
+	fmt.Fprintln(multiWriter, `  \ \_\\ \_\ \_\ \_____\ \_\ \_\/\____\ \____/\ \____\\ \_\ \_\`)
+	fmt.Fprintln(multiWriter, `   \/_/ \/_/\/_/\/_____/\/_/\/_/\/____/\/___/  \/____/ \/_/\/_/`)
+
 	theme = getSystemTheme()
-	if err := os.Setenv("FYNE_THEME", theme); err != nil {
+	if err = os.Setenv("FYNE_THEME", theme); err != nil {
 		fmt.Println(err)
 	}
 

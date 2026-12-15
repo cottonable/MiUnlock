@@ -18,6 +18,7 @@ require (
 	github.com/anthonynsimon/bild v0.17.1 // indirect
 	github.com/beevik/ntp v1.6.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
+	github.com/common-nighthawk/go-figure v0.0.0-20210622060536-734e95fb86be // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/dweymouth/fyne-tooltip v0.5.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
