@@ -2,62 +2,203 @@ package main
 
 import (
 	hl "MiUnlock/helpers"
+	"context"
+	"fmt"
+	"strconv"
+	"sync"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/widget"
+	"github.com/beevik/ntp"
 )
 
 func applyWindow() {
+	var isOn bool
+	var verName string
+	var verCode string
+	var startBtn *widget.Button
+	var logsDisplay *widget.Entry
 	var w fyne.Window
-	fyne.Do(func() { w = a.NewWindow(" Apply") })
+	beijing := time.FixedZone("CST", 8*60*60)
 
-	//flowCtx, cancel := context.WithCancel(ctx)
-	//defer cancel()
+	applyCtx, cancelMain := context.WithCancel(ctx)
 
-	tipTxt := canvas.NewText("1000ms = 1s", textColor)
-	tipTxt.Alignment = fyne.TextAlignCenter
+	fyne.Do(func() { w = a.NewWindow("Apply") })
 
-	txt1 := canvas.NewText("Send an apply request every", textColor)
-	txt2 := canvas.NewText("ms", textColor)
-	txt3 := canvas.NewText("starting", textColor)
-	txt4 := canvas.NewText("ms before,", textColor)
-	txt5 := canvas.NewText("and ending", textColor)
-	txt6 := canvas.NewText("ms after 00:00 UTC+8", textColor)
+	durationTxt := canvas.NewText("Waiting to start", textColor)
+	durationTxt.Alignment = fyne.TextAlignCenter
 
-	// for some reason the default size IS 35
-	// but when it's set to 35 there's a scrollbar on the left
-	// adding .1 at the end makes it have basically the same size just without the scrollbar
-	e1 := hl.NewNumericalEntry()
-	entry1 := container.NewGridWrap(fyne.NewSize(64.1, 35.1), e1)
-	e1.SetPlaceHolder("200")
-	e2 := hl.NewNumericalEntry()
-	entry2 := container.NewGridWrap(fyne.NewSize(64.1, 35.1), e2)
-	e2.SetPlaceHolder("15000")
-	e3 := hl.NewNumericalEntry()
-	entry3 := container.NewGridWrap(fyne.NewSize(64.1, 35.1), e3)
-	e3.SetPlaceHolder("5000")
+	startBtn = widget.NewButton("Start", func() {
+		go func() {
+			isOn = true
+			startBtnCtx, cancelS := context.WithCancel(applyCtx)
+			defer cancelS()
+
+			wg := sync.WaitGroup{}
+
+			fyne.Do(func() {
+				startBtn.Disable()
+			})
+			resp, err := ntp.Query("time.cloudflare.com:123")
+			if err != nil {
+				fmt.Println(err)
+				errorWindow(err.Error())
+				return
+			}
+			time1 := time.Now().Add(resp.ClockOffset)
+			fmt.Println("Current time: " + time1.In(beijing).Format(time.RFC3339Nano))
+
+			loc, _ := time.LoadLocation("Asia/Shanghai")
+			year, month, day := time.Now().In(loc).Date()
+			startSpam := time.Date(year, month, day, 23, 59, 45, 0, loc).AddDate(0, 0, 0)
+
+			waitTime := time.Until(startSpam)
+
+			startTimer := time.NewTimer(time.Second)
+			defer startTimer.Stop()
+
+			fmt.Println("Wait time: " + waitTime.String())
+
+			loopTimer := time.NewTimer(time.Second)
+			defer loopTimer.Stop()
+			fmt.Println("start timer and loop")
+
+		waitLoop:
+			for {
+				if startBtnCtx.Err() != nil {
+					fmt.Println(startBtnCtx.Err().Error())
+					errorWindow(startBtnCtx.Err().Error())
+					return
+				}
+				wt := time.Until(startSpam)
+				fyne.Do(func() {
+					durationTxt.Text = "Time left to activate: " + wt.Truncate(time.Second).String()
+					durationTxt.Refresh()
+				})
+				if !loopTimer.Stop() {
+					select {
+					case <-loopTimer.C:
+					default:
+					}
+				}
+				loopTimer.Reset(time.Second)
+				select {
+				case <-startBtnCtx.Done():
+					return
+				case <-startTimer.C:
+					break waitLoop
+				case <-loopTimer.C:
+				}
+			}
+
+			fmt.Println("end timer and loop")
+
+			var whichRequest int = 0
+			for ra := 125; ra > 0; ra-- {
+				if isOn == false {
+					fyne.Do(func() {
+						startBtn.Enable()
+						durationTxt.Text = "Operation cancelled"
+						durationTxt.Refresh()
+					})
+					return
+				}
+				fyne.Do(func() {
+					durationTxt.Text = strconv.Itoa(ra) + " requests left"
+				})
+				wg.Add(1)
+				go func() {
+					hl.ApplyRequest(startBtnCtx, httpClient, verName, verCode, whichRequest, logsDisplay, &wg)
+				}()
+				whichRequest++
+				time.Sleep(200 * time.Millisecond)
+			}
+
+			wg.Wait()
+
+			fmt.Println("finished sending all requests")
+			fyne.Do(func() {
+				durationTxt.Text = "Sending finished, watch logs for last requests"
+				durationTxt.Refresh()
+				startBtn.Enable()
+			})
+		}()
+	})
+	startBtnCont := container.NewGridWrap(fyne.NewSize(65, 40), startBtn)
+	startBtn.Disable()
+
+	backBtn := widget.NewButton("Back", func() {
+		isOn = false
+		cancelMain()
+		fyne.Do(func() { w.Close() })
+		mw.Show()
+		return
+	})
+	backBtnCont := container.NewGridWrap(fyne.NewSize(65, 40), backBtn)
+
+	logsDisplay = widget.NewMultiLineEntry()
+	logsDisplay.MultiLine = true
+	logsDisplay.PlaceHolder = "Here the requests will be printed"
+	logsDisplay.Wrapping = fyne.TextWrapOff
+	logsDisplayCont := container.NewGridWrap(fyne.NewSize(330, 200), logsDisplay)
 
 	content := container.New(padded, container.NewVBox(
-		tipTxt,
-		container.NewHBox(layout.NewSpacer(), txt1, entry1, txt2, layout.NewSpacer()),
-		container.NewHBox(layout.NewSpacer(), txt3, entry2, txt4, layout.NewSpacer()),
-		container.NewHBox(txt5, entry3, txt6),
-	))
+		durationTxt,
+		container.NewHBox(layout.NewSpacer(), startBtnCont, backBtnCont, layout.NewSpacer()),
+		container.NewHBox(layout.NewSpacer(), logsDisplayCont, layout.NewSpacer())))
 
 	fyne.Do(func() { w.SetContent(content) })
 
+	go func() {
+		startCtx, cancelF := context.WithCancel(applyCtx)
+		defer cancelF()
+
+		fyne.Do(func() {
+			durationTxt.Text = "Getting data from Xiaomi"
+			durationTxt.Refresh()
+		})
+
+		err := hl.GetServiceToken(startCtx, httpClient)
+		if err != nil {
+			fyne.Do(func() {
+				durationTxt.Text = "Failed :( check error msg"
+				durationTxt.Refresh()
+			})
+			fmt.Println(err)
+			errorWindow(err.Error())
+			return
+		}
+		verName, verCode, err = hl.GetVer()
+		if err != nil {
+			fyne.Do(func() {
+				durationTxt.Text = "Failed :( check error msg"
+				durationTxt.Refresh()
+			})
+			fmt.Println(err)
+			errorWindow(err.Error())
+			return
+		}
+
+		fyne.Do(func() {
+			durationTxt.Text = "Waiting to start"
+			durationTxt.Refresh()
+			startBtn.Enable()
+		})
+		return
+	}()
+
 	fyne.Do(func() {
 		w.SetCloseIntercept(func() {
-			fyne.Do(func() {
-				w.Close()
-				manageUiButtons(true)
-				mw.Show()
-			})
+			cancelMain()
+			fyne.Do(func() { w.Close() })
+			mw.Show()
+			return
 		})
 	})
 
-	fyne.Do(func() { w.SetFixedSize(true) })
 	fyne.Do(func() { w.Show() })
 }

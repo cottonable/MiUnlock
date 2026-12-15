@@ -17,21 +17,23 @@ import (
 	"github.com/thiagokokada/dark-mode-go"
 )
 
-const version string = "dev"
+const version string = "v0.1.0"
 
 var (
-	saveMethod   string
-	theme        string
-	loggedIn     = false
-	a            fyne.App
-	textColor    color.Color
-	mw           fyne.Window
-	httpClient   *http.Client
-	loginButton  *widget.Button
-	applyButton  *widget.Button
-	unlockButton *widget.Button
-	ctx          context.Context
-	padded       = layout.CustomPaddedLayout{TopPadding: 10, BottomPadding: 10, LeftPadding: 10, RightPadding: 10}
+	saveMethod     string
+	theme          string
+	loggedIn       = false
+	a              fyne.App
+	textColor      color.Color
+	mw             fyne.Window
+	httpClient     *http.Client
+	exitButton     *widget.Button
+	loginButton    *widget.Button
+	applyButton    *widget.Button
+	unlockButton   *widget.Button
+	settingsButton *widget.Button
+	ctx            context.Context
+	padded         = layout.CustomPaddedLayout{TopPadding: 10, BottomPadding: 10, LeftPadding: 10, RightPadding: 10}
 )
 
 type closeResult struct {
@@ -137,6 +139,7 @@ func main() {
 							loginButton.Refresh()
 						})
 						loggedIn = false
+						manageUiButtons(true)
 					} else if conf == false {
 						return
 					}
@@ -146,24 +149,37 @@ func main() {
 	)
 
 	applyButton = widget.NewButton("Apply for Bootloader Unlock", func() {
-		err := hl.GetServiceToken(ctx, httpClient)
-		if err != nil {
-			fmt.Println(err)
-			return
-		}
-		fyne.Do(func() {
-			manageUiButtons(false)
-			mw.Hide()
-		})
-		applyWindow()
+		go func() {
+			fyne.Do(func() {
+				mw.Hide()
+			})
+			applyWindow()
+		}()
 	},
 	)
 
 	unlockButton = widget.NewButton("Unlock the Bootloader", func() {
-		fyne.Do(func() {
-			manageUiButtons(false)
-			mw.Hide()
-		})
+		go func() {
+			fyne.Do(func() {
+				mw.Hide()
+			})
+		}()
+	},
+	)
+
+	settingsButton = widget.NewButton("Settings", func() {
+		go func() {
+
+		}()
+	},
+	)
+
+	exitButton = widget.NewButton("Exit", func() {
+		go func() {
+			fyne.Do(func() {
+				a.Quit()
+			})
+		}()
 	},
 	)
 
@@ -175,7 +191,11 @@ func main() {
 		container.NewGridWrap(fyne.NewSize(250, 35), loginButton),
 		container.NewGridWrap(fyne.NewSize(250, 35), applyButton),
 		container.NewGridWrap(fyne.NewSize(250, 35), unlockButton),
+		container.NewGridWrap(fyne.NewSize(250, 35), settingsButton),
+		container.NewGridWrap(fyne.NewSize(250, 35), exitButton),
 		verText))
+
+	manageUiButtons(true)
 
 	mw.SetContent(content)
 	mw.SetFixedSize(true)
@@ -190,6 +210,7 @@ func main() {
 				loginButton.Text = "Log out"
 				loginButton.Refresh()
 			})
+			manageUiButtons(true)
 		}
 		return
 	}()
@@ -238,11 +259,20 @@ func initCookies() {
 func manageUiButtons(state bool) {
 	switch state {
 	case true:
-		fyne.Do(func() {
-			loginButton.Enable()
-			applyButton.Enable()
-			unlockButton.Enable()
-		})
+		switch loggedIn {
+		case true:
+			fyne.Do(func() {
+				loginButton.Enable()
+				applyButton.Enable()
+				unlockButton.Enable()
+			})
+		case false:
+			fyne.Do(func() {
+				loginButton.Enable()
+				applyButton.Disable()
+				unlockButton.Disable()
+			})
+		}
 	case false:
 		fyne.Do(func() {
 			loginButton.Disable()

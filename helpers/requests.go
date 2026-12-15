@@ -6,13 +6,15 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
+	"fyne.io/fyne/v2/widget"
 	gps "github.com/kryuchenko/google-play-scraper"
 )
 
@@ -35,17 +37,27 @@ type LoginResponse struct {
 
 var (
 	loginParams LoginParameters
+	major       int
+	minor       int
+	patch       int
 )
 
-func GetVer() string {
+func GetVer() (string, string, error) {
 	a, err := gps.NewClient(gps.WithThrottle(200*time.Millisecond)).App(context.Background(), "com.mi.global.bbs", gps.AppOptions{})
 	if err != nil {
-		log.Fatal(err)
-		return "5.4.11"
+		fmt.Println(err)
+		return "5.4.11", "500411", err
 	}
 	fmt.Println("Got app version:", a.Version)
 
-	return a.Version
+	_, err = fmt.Sscanf(a.Version, "%d.%d.%d", &major, &minor, &patch)
+	if err != nil {
+		fmt.Println(err)
+		return "5.4.11", "500411", err
+	}
+	verCode := major*100000 + minor*100 + patch
+
+	return a.Version, strconv.Itoa(verCode), nil
 }
 
 func GetLoginUrl(ctx context.Context, client *http.Client) (LoginResponse, error) {
@@ -90,8 +102,8 @@ func GetLoginUrl(ctx context.Context, client *http.Client) (LoginResponse, error
 	return lDetails, err
 }
 
-func parseLoginParameters(ctx context.Context, client *http.Client, sid string, csa bool, ifcookies bool) error {
-	ctxWT, cancel := context.WithTimeout(ctx, time.Second*5)
+func parseLoginParameters(ctx context.Context, client *http.Client, sid string, csa bool, ifCookies bool) error {
+	ctxWT, cancel := context.WithTimeout(ctx, time.Second*15)
 	defer cancel()
 
 	q := url.Values{}
@@ -105,29 +117,27 @@ func parseLoginParameters(ctx context.Context, client *http.Client, sid string, 
 
 	req, err := http.NewRequestWithContext(ctxWT, "GET", endpoint, nil)
 	if err != nil {
-		fmt.Println(err)
 		return err
 	}
 
-	req.AddCookie(&http.Cookie{Name: "deviceId", Value: JarMap["deviceId"]})
-	req.AddCookie(&http.Cookie{Name: "userId", Value: JarMap["userId"]})
-	req.AddCookie(&http.Cookie{Name: "passToken", Value: JarMap["passToken"]})
+	if ifCookies == true {
+		req.AddCookie(&http.Cookie{Name: "deviceId", Value: JarMap["deviceId"]})
+		req.AddCookie(&http.Cookie{Name: "userId", Value: JarMap["userId"]})
+		req.AddCookie(&http.Cookie{Name: "passToken", Value: JarMap["passToken"]})
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		fmt.Println(err)
 		return err
 	}
 
 	loginParams, err = ParseXiaomiJson[LoginParameters](resp)
 	if err != nil {
-		fmt.Println(err)
 		return err
 	}
 
 	err = AddCookiesToMap(resp)
 	if err != nil {
-		fmt.Println(err)
 		return err
 	}
 
@@ -188,9 +198,60 @@ func GetServiceToken(ctx context.Context, client *http.Client) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+
+	err = AddCookiesToMap(resp)
+	if err != nil {
+		return err
+	}
 
 	return nil
+}
+
+func ApplyRequest(ctx context.Context, client *http.Client, verName string, verCode string, reqNum int, logsDisplay *widget.Entry, wg *sync.WaitGroup) {
+	defer wg.Done()
+	startDate := time.Now().Format("15:04:05.000")
+
+	ctxWT, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctxWT, "POST", "https://sgp-api.buy.mi.com/bbs/api/global/apply/bl-auth", strings.NewReader("{\"is_retry\": true}"))
+
+	req.AddCookie(&http.Cookie{Name: "new_bbs_serviceToken", Value: JarMap["new_bbs_serviceToken"]})
+	req.AddCookie(&http.Cookie{Name: "versionCode", Value: verCode})
+	req.AddCookie(&http.Cookie{Name: "versionName", Value: verName})
+	req.AddCookie(&http.Cookie{Name: "deviceId", Value: JarMap["deviceId"]})
+
+	resp, err := client.Do(req)
+	if err != nil {
+		fmt.Println(err)
+		AppendAndScroll(logsDisplay, err.Error()+"\n")
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 200 {
+		fmt.Println(err)
+		AppendAndScroll(logsDisplay, err.Error()+"\n")
+		return
+	}
+
+	ar, err := ParseApplyJson(resp)
+	if err != nil {
+		fmt.Println(err)
+		AppendAndScroll(logsDisplay, err.Error()+"\n")
+		return
+	}
+
+	if ar.Code != 0 {
+		errorString := fmt.Sprint(reqNum, " | ", startDate, " | ", ar.Code, ar.Msg)
+		fmt.Println(errorString)
+		AppendAndScroll(logsDisplay, errorString+"\n")
+		return
+	}
+
+	resultString := fmt.Sprint(reqNum, " | ", startDate, " | ", ar.Code, " | ", ar.Result)
+	fmt.Println(resultString)
+	AppendAndScroll(logsDisplay, resultString+"\n")
+	return
 }
 
 func TestGETReq(client *http.Client, url string) {

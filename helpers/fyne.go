@@ -39,3 +39,13 @@ func (e *NumericalEntry) TypedShortcut(shortcut fyne.Shortcut) {
 		e.Entry.TypedShortcut(shortcut)
 	}
 }
+
+// quick small function for appending and scrolling to the bottom of the logs thingy
+
+func AppendAndScroll(w *widget.Entry, t string) {
+	fyne.Do(func() {
+		w.Append(t)
+		w.CursorRow = 200
+		w.Refresh()
+	})
+}
