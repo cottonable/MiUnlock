@@ -209,7 +209,7 @@ func GetServiceToken(ctx context.Context, client *http.Client) error {
 
 func ApplyRequest(ctx context.Context, client *http.Client, verName string, verCode string, reqNum int, logsDisplay *widget.Entry, wg *sync.WaitGroup) {
 	defer wg.Done()
-	startDate := time.Now().Format("15:04:05.000")
+	startTime := time.Now()
 
 	ctxWT, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -242,13 +242,15 @@ func ApplyRequest(ctx context.Context, client *http.Client, verName string, verC
 	}
 
 	if ar.Code != 0 {
-		errorString := fmt.Sprint(reqNum, " | ", startDate, " | ", ar.Code, ar.Msg)
+		endTime := time.Now()
+		errorString := fmt.Sprint(reqNum, " | ", endTime.Sub(startTime).Truncate(time.Millisecond), " | ", ar.Code, ar.Msg)
 		fmt.Println(errorString)
 		AppendAndScroll(logsDisplay, errorString+"\n")
 		return
 	}
 
-	resultString := fmt.Sprint(reqNum, " | ", startDate, " | ", ar.Code, " | ", ar.Result)
+	endTime := time.Now()
+	resultString := fmt.Sprint(reqNum, " | ", endTime.Sub(startTime).Truncate(time.Millisecond), " | ", ar.Code, " | ", ar.Result)
 	fmt.Println(resultString)
 	AppendAndScroll(logsDisplay, resultString+"\n")
 	return

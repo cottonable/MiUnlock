@@ -66,3 +66,24 @@ func confirmationWindow(notif string) bool {
 	fyne.Do(func() { w.Show() })
 	return <-rc
 }
+
+func notificationWindow(notif string) {
+	var w fyne.Window
+	fyne.DoAndWait(func() { w = a.NewWindow("Notification") })
+
+	txt := widget.NewLabel(notif)
+	txt.Alignment = fyne.TextAlignCenter
+
+	okBtn := widget.NewButton("OK", func() { w.Close() })
+	okCont := container.NewGridWrap(fyne.NewSize(70, 35), okBtn)
+
+	spacer := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0), okCont)
+
+	content := container.New(padded, container.NewVBox(
+		txt,
+		container.NewHBox(layout.NewSpacer(), spacer, layout.NewSpacer())))
+
+	fyne.DoAndWait(func() { w.SetContent(content) })
+	w.SetFixedSize(true)
+	fyne.DoAndWait(func() { w.Show() })
+}
