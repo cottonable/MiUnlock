@@ -59,8 +59,8 @@ func applyWindow(verName string, verCode string) {
 
 			waitTime := time.Until(startSpam)
 
-			startTimer := time.NewTimer(5 * time.Second)
-			//startTimer := time.NewTimer(waitTime*time.Second)
+			//startTimer := time.NewTimer(5 * time.Second)
+			startTimer := time.NewTimer(waitTime * time.Second)
 			defer startTimer.Stop()
 
 			slog.Info(fmt.Sprintf("Wait time: " + waitTime.String()))

@@ -77,7 +77,7 @@ func main() {
 	fmt.Fprintln(multiWriter, `  \ \ \   /'__`+"`"+`\ \ \ \/  /'___\ \  _ `+"`"+`\  `)
 	fmt.Fprintln(multiWriter, `   \_\ \_/\ \L\.\_\ \ \_/\ \__/\ \ \ \ \ `)
 	fmt.Fprintln(multiWriter, `   /\____\ \__/.\_\\ \__\ \____\\ \_\ \_\`)
-	fmt.Fprintln(multiWriter, `   \/____/\/__/\/_/ \/__/\/____/ \/_/\/_/`)
+	fmt.Fprintln(multiWriter, `   \/____/\/__/\/_/ \/__/\/____/ \/_/\/_/ - `+version)
 	fmt.Fprintln(multiWriter, "    made by cottonable (ctn.sh) // github.com/cottonable/latch")
 	fmt.Fprintln(multiWriter, "")
 
@@ -245,6 +245,7 @@ func main() {
 			fyne.Do(func() {
 				mw.Hide()
 			})
+			unlockWindow()
 		}()
 	},
 	)

@@ -4,12 +4,12 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/base64"
+	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -280,29 +280,91 @@ func CheckAccess(ctx context.Context, client *http.Client, verName string, verCo
 	return s, nil
 }
 
-func TestGETReq(client *http.Client, url string) {
-	os.Remove("./response")
-
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		slog.Error(err.Error())
-		return
+func GetRegion(ctx context.Context, client *http.Client) (string, error) {
+	type RespRegion struct {
+		Region string `json:"region"`
 	}
+	type Resp struct {
+		Code   int        `json:"code"`
+		Result string     `json:"result"`
+		Data   RespRegion `json:"data"`
+	}
+	type RegCfg struct {
+		RegionConfig struct {
+			Singapore struct {
+				RegionCodes []string `json:"region.codes"`
+			} `json:"Singapore"`
+			China struct {
+				RegionCodes []string `json:"region.codes"`
+			} `json:"China"`
+			Europe struct {
+				RegionCodes []string `json:"region.codes"`
+			} `json:"Europe"`
+			Russia struct {
+				RegionCodes []string `json:"region.codes"`
+			} `json:"Russia"`
+			India struct {
+				RegionCodes []string `json:"region.codes"`
+			} `json:"India"`
+		} `json:"regionConfig"`
+	}
+
+	ctxWT, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctxWT, "GET", "https://account.xiaomi.com/pass/user/login/region", nil)
+
+	req.AddCookie(&http.Cookie{Name: "deviceId", Value: JarMap["deviceId"]})
+	req.AddCookie(&http.Cookie{Name: "userId", Value: JarMap["userId"]})
+	req.AddCookie(&http.Cookie{Name: "passToken", Value: JarMap["passToken"]})
 
 	resp, err := client.Do(req)
 	if err != nil {
-		slog.Error(err.Error())
+		return "", err
 	}
+	defer resp.Body.Close()
 
-	dst, err := os.Create("./response")
+	stResp, err := ParseXiaomiJson[Resp](resp)
 	if err != nil {
-		slog.Error(err.Error())
-		return
+		return "", err
 	}
-	defer dst.Close()
 
-	if _, err = io.Copy(dst, resp.Body); err != nil {
-		slog.Error(err.Error())
-		return
+	ctxWT2, cancel2 := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel2()
+	req2, err := http.NewRequestWithContext(ctxWT2, "GET", "https://account.xiaomi.com/pass2/config?key=regionConfig", nil)
+
+	resp2, err := client.Do(req2)
+	if err != nil {
+		return "", err
 	}
+	defer resp2.Body.Close()
+
+	ndResp, err := ParseXiaomiJson[RegCfg](resp2)
+	if err != nil {
+		return "", err
+	}
+
+	if stResp.Code != 0 {
+		return "", errors.New(stResp.Result)
+	} else if stResp.Code == 0 {
+		if slices.Contains(ndResp.RegionConfig.Singapore.RegionCodes, stResp.Data.Region) {
+			return "Singapore", nil
+		}
+		if slices.Contains(ndResp.RegionConfig.Europe.RegionCodes, stResp.Data.Region) {
+			return "Europe", nil
+		}
+		if slices.Contains(ndResp.RegionConfig.China.RegionCodes, stResp.Data.Region) {
+			return "China", nil
+		}
+		if slices.Contains(ndResp.RegionConfig.India.RegionCodes, stResp.Data.Region) {
+			return "India", nil
+		}
+		if slices.Contains(ndResp.RegionConfig.Russia.RegionCodes, stResp.Data.Region) {
+			return "Russia", nil
+		}
+		// should never happen !!
+		slog.Error("No fucking idea what happened here")
+	}
+
+	// defaulting to the datacenter with the most countries
+	return "Singapore", nil
 }
