@@ -3,6 +3,7 @@ package main
 import (
 	hl "MiUnlock/helpers"
 	"context"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"sync"
@@ -16,10 +17,8 @@ import (
 	"github.com/beevik/ntp"
 )
 
-func applyWindow() {
+func applyWindow(verName string, verCode string) {
 	var isOn bool
-	var verName string
-	var verCode string
 	var stopBtn *widget.Button
 	var startBtn *widget.Button
 	var logsDisplay *widget.Entry
@@ -52,7 +51,7 @@ func applyWindow() {
 				return
 			}
 			time1 := time.Now().Add(resp.ClockOffset)
-			slog.Info("Current time: " + time1.In(beijing).Format(time.RFC3339Nano))
+			slog.Info(fmt.Sprintf("Current time: " + time1.In(beijing).Format(time.RFC3339Nano)))
 
 			loc, _ := time.LoadLocation("Asia/Shanghai")
 			year, month, day := time.Now().In(loc).Date()
@@ -64,7 +63,7 @@ func applyWindow() {
 			//startTimer := time.NewTimer(waitTime*time.Second)
 			defer startTimer.Stop()
 
-			slog.Info("Wait time: " + waitTime.String())
+			slog.Info(fmt.Sprintf("Wait time: " + waitTime.String()))
 
 			loopTimer := time.NewTimer(time.Second)
 			defer loopTimer.Stop()
@@ -144,7 +143,6 @@ func applyWindow() {
 		}()
 	})
 	startBtnCont := container.NewGridWrap(fyne.NewSize(65, 40), startBtn)
-	startBtn.Disable()
 
 	stopBtn = widget.NewButton("Stop", func() {
 		go func() {
@@ -159,7 +157,9 @@ func applyWindow() {
 			isOn = false
 			cancelMain()
 			fyne.Do(func() { w.Close() })
-			mw.Show()
+			fyne.Do(func() {
+				mw.Show()
+			})
 			return
 		}()
 	})
@@ -195,44 +195,6 @@ func applyWindow() {
 		container.NewHBox(layout.NewSpacer(), logsDisplayCont, layout.NewSpacer())))
 
 	fyne.Do(func() { w.SetContent(content) })
-
-	go func() {
-		startCtx, cancelF := context.WithCancel(applyCtx)
-		defer cancelF()
-
-		fyne.Do(func() {
-			durationTxt.Text = "Getting data from Xiaomi"
-			durationTxt.Refresh()
-		})
-
-		err := hl.GetServiceToken(startCtx, httpClient)
-		if err != nil {
-			fyne.Do(func() {
-				durationTxt.Text = "Failed :( check error msg"
-				durationTxt.Refresh()
-			})
-			slog.Error(err.Error())
-			errorWindow(err.Error())
-			return
-		}
-		verName, verCode, err = hl.GetVer()
-		if err != nil {
-			fyne.Do(func() {
-				durationTxt.Text = "Failed :( check error msg"
-				durationTxt.Refresh()
-			})
-			slog.Error(err.Error())
-			errorWindow(err.Error())
-			return
-		}
-
-		fyne.Do(func() {
-			durationTxt.Text = "Waiting to start"
-			durationTxt.Refresh()
-			startBtn.Enable()
-		})
-		return
-	}()
 
 	fyne.Do(func() {
 		w.SetCloseIntercept(func() {

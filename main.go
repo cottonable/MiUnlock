@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -23,6 +24,7 @@ import (
 const version string = "v0.1.0"
 
 var (
+	err            error
 	saveMethod     string
 	theme          string
 	loggedIn       = false
@@ -177,10 +179,64 @@ func main() {
 
 	applyButton = widget.NewButton("Apply for Bootloader Unlock", func() {
 		go func() {
+			manageUiButtons(false)
+			fyne.Do(func() {
+				applyButton.Text = "Checking eligibility..."
+				applyButton.Refresh()
+			})
+			checkCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+
+			var vn, vc string
+			vn, vc, err = hl.GetVer()
+			if err != nil {
+				slog.Error(err.Error())
+				errorWindow(err.Error())
+			}
+
+			err := hl.GetServiceToken(checkCtx, httpClient)
+			if err != nil {
+				applyIfs(err.Error(), 1)
+				return
+			}
+
+			resp, err := hl.CheckAccess(checkCtx, httpClient, vn, vc)
+			if err != nil {
+				applyIfs(err.Error(), 1)
+				return
+			}
+
+			slog.Info(fmt.Sprintf("Check result: %v", resp))
+
+			if resp.Code != 0 {
+				applyIfs("Unexpected error: "+strconv.Itoa(resp.Code)+" "+resp.Msg, 1)
+				return
+			} else if resp.Code == 0 {
+				if resp.Data.IsPass == 1 {
+					applyIfs(fmt.Sprintf("You have been granted access to unlock until Beijing time %s (mm/dd/yyyy)", resp.Data.DeadlineF), 0)
+					return
+				} else if resp.Data.IsPass != 1 {
+					slog.Info("apply check: all good can pass")
+					manageUiButtons(true)
+					fyne.Do(func() {
+						applyButton.Text = "Apply for Bootloader Unlock"
+						applyButton.Refresh()
+					})
+					if resp.Data.ButtonState == 1 {
+					} else if resp.Data.ButtonState == 2 {
+						applyIfs(fmt.Sprintf("Account Error Please try again after %s (mm/dd)", resp.Data.DeadlineF), 1)
+						return
+					} else if resp.Data.ButtonState != 1 || resp.Data.ButtonState != 2 {
+						applyIfs("Account must be registered over 30 days", 1)
+						return
+					}
+				}
+			}
+
+			applyWindow(vn, vc)
 			fyne.Do(func() {
 				mw.Hide()
 			})
-			applyWindow()
 		}()
 	},
 	)
@@ -308,4 +364,18 @@ func manageUiButtons(state bool) {
 		})
 	}
 	return
+}
+
+func applyIfs(msg string, status int) {
+	if status == 0 {
+		slog.Info(msg)
+	} else if status == 1 {
+		slog.Error(msg)
+	}
+	notificationWindow(msg)
+	manageUiButtons(true)
+	fyne.Do(func() {
+		applyButton.Text = "Apply for Bootloader Unlock"
+		applyButton.Refresh()
+	})
 }

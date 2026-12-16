@@ -46,18 +46,17 @@ var (
 func GetVer() (string, string, error) {
 	a, err := gps.NewClient(gps.WithThrottle(200*time.Millisecond)).App(context.Background(), "com.mi.global.bbs", gps.AppOptions{})
 	if err != nil {
-		slog.Error(err.Error())
-		return "5.4.11", "500411", err
+		slog.Info("Defaulting to 5.4.41 / 500441")
+		return "5.4.41", "500441", err
 	}
-	slog.Info("Got app version:", a.Version)
 
 	_, err = fmt.Sscanf(a.Version, "%d.%d.%d", &major, &minor, &patch)
 	if err != nil {
-		slog.Error(err.Error())
-		return "5.4.11", "500411", err
+		slog.Info("Defaulting to 5.4.41 / 500441")
+		return "5.4.41", "500441", err
 	}
 	verCode := major*100000 + minor*100 + patch
-
+	slog.Info(fmt.Sprintf("Got app version %s code %v", a.Version, verCode))
 	return a.Version, strconv.Itoa(verCode), nil
 }
 
@@ -255,6 +254,30 @@ func ApplyRequest(ctx context.Context, client *http.Client, verName string, verC
 	slog.Info(resultString)
 	AppendAndScroll(logsDisplay, resultString+"\n")
 	return
+}
+
+func CheckAccess(ctx context.Context, client *http.Client, verName string, verCode string) (StatusCheckResp, error) {
+	ctxWT, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctxWT, "GET", "https://sgp-api.buy.mi.com/bbs/api/global/user/bl-switch/state", nil)
+
+	req.AddCookie(&http.Cookie{Name: "new_bbs_serviceToken", Value: JarMap["new_bbs_serviceToken"]})
+	req.AddCookie(&http.Cookie{Name: "versionCode", Value: verCode})
+	req.AddCookie(&http.Cookie{Name: "versionName", Value: verName})
+	req.AddCookie(&http.Cookie{Name: "deviceId", Value: JarMap["deviceId"]})
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return StatusCheckResp{}, err
+	}
+	defer resp.Body.Close()
+
+	s, err := ParseStatusCheckJson(resp)
+	if err != nil {
+		return StatusCheckResp{}, err
+	}
+
+	return s, nil
 }
 
 func TestGETReq(client *http.Client, url string) {

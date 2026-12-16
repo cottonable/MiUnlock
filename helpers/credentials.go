@@ -2,6 +2,7 @@ package helpers
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,7 +32,7 @@ func SaveCookiesLocally() error {
 			success = false
 			break
 		}
-		slog.Info("Attempted to add "+"k"+"to keyring\n", k)
+		slog.Info(fmt.Sprintf("Attempted to add %s to keyring", k))
 		success = true
 	}
 
@@ -63,7 +64,7 @@ func AddCookiesToMap(r *http.Response) error {
 		}
 	}
 	if cs != nil {
-		slog.Info("Added or changed cookies: ", cs)
+		slog.Info(fmt.Sprintf("Added or changed cookies: %s", cs))
 	} else {
 		slog.Info("No cookies added or changed")
 	}
