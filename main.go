@@ -1,11 +1,11 @@
 package main
 
 import (
-	hl "MiUnlock/helpers"
 	"context"
 	"fmt"
 	"image/color"
 	"io"
+	hl "latch/helpers"
 	"log/slog"
 	"net/http"
 	"os"
@@ -56,13 +56,12 @@ type accData struct {
 }
 
 func main() {
-	err := os.MkdirAll("./logs", 0755)
+	err = os.MkdirAll("./logs", 0755)
 	if err != nil {
 		panic(err)
 	}
 	logTS := time.Now().Format("02012006_150405")
-	logFileName := fmt.Sprintf("./logs/miunlock-%s.log", logTS)
-	f, err := os.OpenFile(logFileName, os.O_CREATE|os.O_WRONLY, 0644)
+	f, err := os.OpenFile(fmt.Sprintf("./logs/latch-%s.log", logTS), os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		panic(err)
 	}
@@ -72,14 +71,14 @@ func main() {
 	slog.SetDefault(logger)
 
 	// ascii art print
-	fmt.Fprintln(multiWriter, `             __  __           ___                   __         `)
-	fmt.Fprintln(multiWriter, ` /'\_/`+"`"+`\  __/\ \/\ \         /\_ \                 /\ \        `)
-	fmt.Fprintln(multiWriter, `/\      \/\_\ \ \ \ \    ___ \//\ \     ___     ___\ \ \/'\    `)
-	fmt.Fprintln(multiWriter, `\ \ \__\ \/\ \ \ \ \ \ /' _ `+"`"+`\ \ \ \   / __`+"`"+`\  /'___\ \ , <    `)
-	fmt.Fprintln(multiWriter, ` \ \ \_/\ \ \ \ \ \_\ \/\ \/\ \ \_\ \_/\ \L\ \/\ \__/\ \ \\`+"`"+`\  `)
-	fmt.Fprintln(multiWriter, `  \ \_\\ \_\ \_\ \_____\ \_\ \_\/\____\ \____/\ \____\\ \_\ \_\`)
-	fmt.Fprintln(multiWriter, `   \/_/ \/_/\/_/\/_____/\/_/\/_/\/____/\/___/  \/____/ \/_/\/_/ - `+version)
-	fmt.Fprintln(multiWriter, "made by cottonable (ctn.sh) // github.com/cottonable/miunlock")
+	fmt.Fprintln(multiWriter, ` ___             __           __         `)
+	fmt.Fprintln(multiWriter, `/\_ \           /\ \__       /\ \        `)
+	fmt.Fprintln(multiWriter, `\//\ \      __  \ \ ,_\   ___\ \ \___    `)
+	fmt.Fprintln(multiWriter, `  \ \ \   /'__`+"`"+`\ \ \ \/  /'___\ \  _ `+"`"+`\  `)
+	fmt.Fprintln(multiWriter, `   \_\ \_/\ \L\.\_\ \ \_/\ \__/\ \ \ \ \ `)
+	fmt.Fprintln(multiWriter, `   /\____\ \__/.\_\\ \__\ \____\\ \_\ \_\`)
+	fmt.Fprintln(multiWriter, `   \/____/\/__/\/_/ \/__/\/____/ \/_/\/_/`)
+	fmt.Fprintln(multiWriter, "    made by cottonable (ctn.sh) // github.com/cottonable/latch")
 	fmt.Fprintln(multiWriter, "")
 
 	theme = getSystemTheme()
@@ -90,7 +89,7 @@ func main() {
 	httpClient = &http.Client{}
 	ctx = context.Background()
 	a = app.New()
-	mw = a.NewWindow("MiUnlock")
+	mw = a.NewWindow("latch")
 
 	loginStatus := canvas.NewText("Logged out", textColor)
 	loginStatus.Alignment = fyne.TextAlignCenter

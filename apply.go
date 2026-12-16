@@ -1,9 +1,9 @@
 package main
 
 import (
-	hl "MiUnlock/helpers"
 	"context"
 	"fmt"
+	hl "latch/helpers"
 	"log/slog"
 	"strconv"
 	"sync"
