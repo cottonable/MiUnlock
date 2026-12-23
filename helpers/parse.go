@@ -30,6 +30,15 @@ type StatusCheckData struct {
 	DeadlineF   string `json:"deadline_format"`
 }
 
+func ParseJson[T any](s string) (T, error) {
+	var out T
+	if err := json.Unmarshal([]byte(s), &out); err != nil {
+		return out, err
+	}
+
+	return out, nil
+}
+
 func ParseXiaomiJson[T any](resp *http.Response) (T, error) {
 	var out T
 	if resp == nil || resp.Body == nil {

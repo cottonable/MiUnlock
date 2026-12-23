@@ -15,19 +15,19 @@ var (
 )
 
 func SaveCookiesLocally() error {
-	err := keyring.Set("latch", "test", "1234")
+	err := keyring.Set("MiUnlock", "test", "1234")
 	if err != nil {
 		return err
 	}
 
-	err = keyring.Delete("latch", "test")
+	err = keyring.Delete("MiUnlock", "test")
 	if err != nil {
 		return err
 	}
 
 	var success bool
 	for k, v := range JarMap {
-		err = keyring.Set("latch", k, v)
+		err = keyring.Set("MiUnlock", k, v)
 		if err != nil {
 			success = false
 			break
@@ -58,9 +58,11 @@ func AddCookiesToMap(r *http.Response) error {
 	}
 
 	for _, c := range r.Cookies() {
-		if c.Name == "deviceId" || c.Name == "userId" || c.Name == "passToken" || c.Name == "new_bbs_serviceToken" {
+		switch c.Name {
+		case "deviceId", "userId", "passToken", "new_bbs_serviceToken", "unlockApi_slh", "unlockApi_ph", "serviceToken":
 			JarMap[c.Name] = c.Value
 			cs = append(cs, c.Name)
+		default:
 		}
 	}
 	if cs != nil {
@@ -84,7 +86,7 @@ func ClearCookiesMap() {
 
 func saveCookiesToKeyring() error {
 	for key, value := range JarMap {
-		err := keyring.Set("latch", key, value)
+		err := keyring.Set("MiUnlock", key, value)
 		if err != nil {
 			return err
 		}
@@ -100,7 +102,7 @@ func LoadCookiesFromKeyring() error {
 	}
 
 	for _, cookie := range cookiesToLoad {
-		value, err := keyring.Get("latch", cookie)
+		value, err := keyring.Get("MiUnlock", cookie)
 		if err != nil {
 			return err
 		}
@@ -110,7 +112,7 @@ func LoadCookiesFromKeyring() error {
 }
 
 func ClearCookiesInKeyring() error {
-	err := keyring.DeleteAll("latch")
+	err := keyring.DeleteAll("MiUnlock")
 	if err != nil {
 		return err
 	}

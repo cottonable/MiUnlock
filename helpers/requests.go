@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -17,6 +20,7 @@ import (
 
 	"fyne.io/fyne/v2/widget"
 	gps "github.com/kryuchenko/google-play-scraper"
+	"github.com/thanhpk/randstr"
 )
 
 type LoginParameters struct {
@@ -280,6 +284,47 @@ func CheckAccess(ctx context.Context, client *http.Client, verName string, verCo
 	return s, nil
 }
 
+func UnlockLogin(ctx context.Context, client *http.Client) error {
+	err := parseLoginParameters(ctx, client, "unlockApi", true, true)
+	if err != nil {
+		return err
+	}
+
+	toComp := fmt.Sprintf("nonce=%s&%s", strconv.Itoa(loginParams.Nonce), loginParams.Ssecurity)
+	h := sha1.New()
+	h.Write([]byte(toComp))
+	sum := h.Sum(nil)
+	b64 := base64.StdEncoding.EncodeToString(sum)
+
+	q := url.Values{}
+	q.Set("clientSign", b64)
+
+	endpoint := loginParams.Location + "&" + q.Encode()
+
+	ctxWT, cancel := context.WithTimeout(ctx, time.Second*30)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctxWT, "GET", endpoint, nil)
+	if err != nil {
+		return err
+	}
+
+	req.AddCookie(&http.Cookie{Name: "deviceId", Value: JarMap["deviceId"]})
+	req.AddCookie(&http.Cookie{Name: "userId", Value: JarMap["userId"]})
+	req.AddCookie(&http.Cookie{Name: "passToken", Value: JarMap["passToken"]})
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+
+	err = AddCookiesToMap(resp)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
 func GetRegion(ctx context.Context, client *http.Client) (string, error) {
 	type RespRegion struct {
 		Region string `json:"region"`
@@ -368,3 +413,319 @@ func GetRegion(ctx context.Context, client *http.Client) (string, error) {
 	// defaulting to the datacenter with the most countries
 	return "Singapore", nil
 }
+
+func UnlockGetNonce(ctx context.Context, client *http.Client, link string, sec string) (string, error) {
+	type nonceJson struct {
+		Code   *int   `json:"code"`
+		Nonce  string `json:"nonce"`
+		DescEN string `json:"descEN"`
+	}
+
+	sid := "miui_unlocktool_client"
+	r := randstr.String(16, "abcdefghijklmnopqrstuvwxyz")
+
+	sign, err := unlockCalcSign(fmt.Sprintf("POST\n/api/v2/nonce\nr=%s&sid=%s", r, sid), sec)
+	if err != nil {
+		return "", err
+	}
+
+	encR, err := unlockEncrypt(r, sec)
+	if err != nil {
+		return "", err
+	}
+	encSid, err := unlockEncrypt(sid, sec)
+	if err != nil {
+		return "", err
+	}
+
+	signature := unlockCalcSignature(fmt.Sprintf("POST&/api/v2/nonce&r=%s&sid=%s&sign=%s&%s", encR, encSid, sign, sec))
+
+	q := url.Values{}
+	q.Set("r", encR)
+	q.Set("sid", encSid)
+	q.Set("sign", sign)
+	q.Set("signature", signature)
+
+	endpoint := link + "/api/v2/nonce?" + q.Encode()
+
+	ctxWT, cancel := context.WithTimeout(ctx, time.Second*30)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctxWT, "POST", endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+
+	req.Header.Set("User-Agent", "XiaomiPCSuite")
+	req.AddCookie(&http.Cookie{Name: "serviceToken", Value: JarMap["serviceToken"]})
+	req.AddCookie(&http.Cookie{Name: "unlockApi_slh", Value: JarMap["unlockApi_slh"]})
+	req.AddCookie(&http.Cookie{Name: "unlockApi_ph", Value: JarMap["unlockApi_ph"]})
+	req.AddCookie(&http.Cookie{Name: "userId", Value: JarMap["userId"]})
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", errors.New(resp.Status)
+	}
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+
+	decJson, err := unlockDecrypt(string(respBody), sec)
+	if err != nil {
+		return "", err
+	}
+
+	exp, err := ParseJson[nonceJson](decJson)
+	if err != nil {
+		return "", err
+	}
+
+	if exp.Code == nil {
+		return "", errors.New("missing code from nonce response")
+	}
+	if *exp.Code != 0 {
+		return "", fmt.Errorf("unexpected error %v %s", *exp.Code, exp.DescEN)
+	}
+
+	return exp.Nonce, nil
+}
+
+func UnlockCheckWipe(ctx context.Context, client *http.Client, link string, sec string, nonce string, codename string) (int, string, error) {
+	type conJson struct {
+		Code   *int   `json:"code"`
+		Clean  *int   `json:"cleanOrNot"`
+		Notice string `json:"notice"`
+		DescEN string `json:"descEN"`
+	}
+
+	type Phone struct {
+		Product string `json:"product"`
+	}
+
+	a, err := json.Marshal(Phone{Product: codename})
+	if err != nil {
+		return 0, "", err
+	}
+	b64Json := base64.StdEncoding.EncodeToString(a)
+
+	sid := "miui_unlocktool_client"
+
+	sign, err := unlockCalcSign(fmt.Sprintf("POST\n/api/v2/unlock/device/clear\nappId=1&data=%s&nonce=%s&sid=%s", b64Json, nonce, sid), sec)
+	if err != nil {
+		return 0, "", err
+	}
+
+	encJson, err := unlockEncrypt(b64Json, sec)
+	if err != nil {
+		return 0, "", err
+	}
+	encSid, err := unlockEncrypt(sid, sec)
+	if err != nil {
+		return 0, "", err
+	}
+	encNonce, err := unlockEncrypt(nonce, sec)
+	if err != nil {
+		return 0, "", err
+	}
+	encAppId, err := unlockEncrypt("1", sec)
+	if err != nil {
+		return 0, "", err
+	}
+
+	signature := unlockCalcSignature(fmt.Sprintf("POST&/api/v2/unlock/device/clear&appId=%s&data=%s&nonce=%s&sid=%s&sign=%s&%s", encAppId, encJson, encNonce, encSid, sign, sec))
+
+	q := url.Values{}
+	q.Set("appId", encAppId)
+	q.Set("data", encJson)
+	q.Set("nonce", encNonce)
+	q.Set("sid", encSid)
+	q.Set("sign", sign)
+	q.Set("signature", signature)
+
+	endpoint := link + "/api/v2/unlock/device/clear?" + q.Encode()
+
+	ctxWT, cancel := context.WithTimeout(ctx, time.Second*30)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctxWT, "POST", endpoint, nil)
+	if err != nil {
+		return 0, "", err
+	}
+
+	req.Header.Set("User-Agent", "XiaomiPCSuite")
+	req.AddCookie(&http.Cookie{Name: "serviceToken", Value: JarMap["serviceToken"]})
+	req.AddCookie(&http.Cookie{Name: "unlockApi_slh", Value: JarMap["unlockApi_slh"]})
+	req.AddCookie(&http.Cookie{Name: "unlockApi_ph", Value: JarMap["unlockApi_ph"]})
+	req.AddCookie(&http.Cookie{Name: "userId", Value: JarMap["userId"]})
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return 0, "", errors.New(resp.Status)
+	}
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, "", err
+	}
+
+	decJson, err := unlockDecrypt(string(respBody), sec)
+	if err != nil {
+		return 0, "", err
+	}
+
+	exp, err := ParseJson[conJson](decJson)
+	if err != nil {
+		return 0, "", err
+	}
+
+	if exp.Code == nil {
+		return 0, "", errors.New("missing code from clean response")
+	}
+	if *exp.Code != 0 {
+		return 0, "", fmt.Errorf("unexpected error %v %s", *exp.Code, exp.DescEN)
+	}
+	if exp.Clean == nil {
+		return 0, "", errors.New("missing clean confirmation from clean response")
+	}
+	if *exp.Clean != 0 || *exp.Clean != 1 {
+		return 0, "", fmt.Errorf("unexpected error %v %s", *exp.Clean, exp.DescEN)
+	}
+
+	return *exp.Clean, exp.Notice, nil
+}
+
+func UnlockGetPermission(ctx context.Context, client *http.Client, link string, sec string, nonce string, codename string, fdt string) ([]byte, error) {
+	type DeviceInfo struct {
+		BoardVersion string `json:"boardVersion"`
+		DeviceName   string `json:"deviceName"`
+		Product      string `json:"product"`
+		SocID        string `json:"socId"`
+	}
+
+	type BigAssJson struct {
+		ClientID      string     `json:"clientId"`
+		ClientVersion string     `json:"clientVersion"`
+		DeviceInfo    DeviceInfo `json:"deviceInfo"`
+		DeviceToken   string     `json:"deviceToken"`
+		Language      string     `json:"language"`
+		Operate       string     `json:"operate"`
+		PcID          string     `json:"pcId"`
+		Region        string     `json:"region"`
+		UID           string     `json:"uid"`
+	}
+
+	type ReturnJson struct {
+		Code        *int   `json:"code"`
+		EncryptData string `json:"encryptData"`
+		DescEN      string `json:"descEN"`
+	}
+
+	a, err := json.Marshal(BigAssJson{ClientID: "2", ClientVersion: "7.6.727.43", DeviceInfo: DeviceInfo{"", "", codename, ""}, DeviceToken: fdt, Language: "en", Operate: "unlock", PcID: ToMD5(JarMap["deviceId"]), UID: JarMap["userId"]})
+	if err != nil {
+		return nil, err
+	}
+	b64Json := base64.StdEncoding.EncodeToString(a)
+
+	sid := "miui_unlocktool_client"
+
+	sign, err := unlockCalcSign(fmt.Sprintf("POST\n/api/v3/ahaUnlock\nappId=1&data=%s&nonce=%s&sid=%s", b64Json, nonce, sid), sec)
+	if err != nil {
+		return nil, err
+	}
+
+	encJson, err := unlockEncrypt(b64Json, sec)
+	if err != nil {
+		return nil, err
+	}
+	encSid, err := unlockEncrypt(sid, sec)
+	if err != nil {
+		return nil, err
+	}
+	encNonce, err := unlockEncrypt(nonce, sec)
+	if err != nil {
+		return nil, err
+	}
+	encAppId, err := unlockEncrypt("1", sec)
+	if err != nil {
+		return nil, err
+	}
+
+	signature := unlockCalcSignature(fmt.Sprintf("POST&/api/v3/ahaUnlock&appId=%s&data=%s&nonce=%s&sid=%s&sign=%s&%s", encAppId, encJson, encNonce, encSid, sign, sec))
+
+	q := url.Values{}
+	q.Set("appId", encAppId)
+	q.Set("data", encJson)
+	q.Set("nonce", encNonce)
+	q.Set("sid", encSid)
+	q.Set("sign", sign)
+	q.Set("signature", signature)
+
+	endpoint := link + "/api/v3/ahaUnlock?" + q.Encode()
+
+	ctxWT, cancel := context.WithTimeout(ctx, time.Second*30)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctxWT, "POST", endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("User-Agent", "XiaomiPCSuite")
+	req.AddCookie(&http.Cookie{Name: "serviceToken", Value: JarMap["serviceToken"]})
+	req.AddCookie(&http.Cookie{Name: "unlockApi_slh", Value: JarMap["unlockApi_slh"]})
+	req.AddCookie(&http.Cookie{Name: "unlockApi_ph", Value: JarMap["unlockApi_ph"]})
+	req.AddCookie(&http.Cookie{Name: "userId", Value: JarMap["userId"]})
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, errors.New(resp.Status)
+	}
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	decJson, err := unlockDecrypt(string(respBody), sec)
+	if err != nil {
+		return nil, err
+	}
+
+	exp, err := ParseJson[ReturnJson](decJson)
+	if err != nil {
+		return nil, err
+	}
+
+	if exp.Code == nil {
+		return nil, errors.New("missing code from auth response")
+	}
+	if *exp.Code != 0 {
+		return nil, fmt.Errorf("unexpected error %v %s", *exp.Code, exp.DescEN)
+	}
+	if exp.EncryptData == "" {
+		return nil, errors.New("missing encrypt data from auth response")
+	}
+
+	payload, err := hex.DecodeString(exp.EncryptData)
+	if err != nil {
+		return nil, err
+	}
+
+	return payload, nil
+}
+
+// NEXT: BUILD UI FINALLY YIPPEEEEEE
